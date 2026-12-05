@@ -138,6 +138,22 @@ export async function createDurableJob(job:Job, environment:'mainnet'|'testnet')
   }})}); return fromJob(data.job);
 }
 
+/** Redacted owner-scoped proof from completed research model-run manifests. */
+export interface JobWorkerMethodologyProvenance {
+  workerId:string;
+  workerName:string;
+  workerVersionId:string;
+  role:'lead'|'supporting';
+  state:'supplied'|'not_supplied'|'unverified'|'pending';
+  reason:'completed_model_run'|'no_expertise_in_pinned_version'|'invalid_expertise'|'expertise_over_context_budget'|'missing_completed_research_run'|'missing_or_legacy_model_manifest'|'model_manifest_version_mismatch'|'research_not_yet_completed';
+  entryCount:number;
+  verifiedModelRunId?:string;
+}
+export async function fetchJobMethodologyProvenance(jobId:string):Promise<JobWorkerMethodologyProvenance[]> {
+  const data=await request<{jobId:string;workers:JobWorkerMethodologyProvenance[]}>(`/api/v1/jobs/${encodeURIComponent(jobId)}/creator-methodology`);
+  return data.workers;
+}
+
 export interface JobEvidenceSource { id:string; url:string; title:string; provider:string; retrievedAt:string; }
 export async function fetchJobEvidence(jobId:string):Promise<JobEvidenceSource[]> {
   const data=await request<{sources:JobEvidenceSource[]}>(`/api/v1/jobs/${encodeURIComponent(jobId)}/evidence`);

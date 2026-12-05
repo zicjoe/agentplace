@@ -68,6 +68,6 @@ test('M17 uses pinned creator guidance in both actual lead and specialist resear
   assert.match(worker,/creatorGuidancePrompt\(pinnedExpertise\)/);
   assert.match(worker,/creatorExpertise:expertiseRuntimeManifest\(leadExpertise\)/);
   assert.match(worker,/creatorExpertise:expertiseRuntimeManifest\(pinnedExpertise\)/);
-  assert.match(worker,/Creator methodology not applied/);
+  assert.match(worker,/Creator methodology not supplied to research/);
   assert.doesNotMatch(worker,/creatorExpertise.*authorityDefault/);
 });

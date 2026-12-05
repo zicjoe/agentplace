@@ -4,7 +4,7 @@ import { ExecutionTimeline } from './ExecutionTimeline';
 import type { ExecutionStatus } from '../state/types';
 import { WEB_RUNTIME_SETTINGS } from '../platform/runtime';
 import { submitIntelligence, type ModelSelection } from '../platform/intelligenceApi';
-import { fetchJobEvidence, fetchJobIntelligenceEvidence, fetchJobRoute, type JobEvidenceSource, type JobIntelligenceEvidence, type JobRouteDecision } from '../platform/workApi';
+import { fetchJobEvidence, fetchJobIntelligenceEvidence, fetchJobMethodologyProvenance, fetchJobRoute, type JobEvidenceSource, type JobIntelligenceEvidence, type JobRouteDecision, type JobWorkerMethodologyProvenance } from '../platform/workApi';
 import { evidenceRequestMetrics, summarizeJobRequestMetrics } from '../platform/providerRequestSummary';
 import { ModelSelector } from './ModelSelector';
 import { IntelligenceTaskStatus } from './IntelligenceTaskStatus';
@@ -16,6 +16,59 @@ import { AgentPlaceMark } from './AgentPlaceBrand';
 import { makeJobRecurring } from '../platform/routineApi';
 import { fetchJobCosts, money, type JobCostSnapshot } from '../platform/billingApi';
 import { ServiceCostReviewPanel } from './ServiceCostReviewPanel';
+
+/** Separate read-only view: existing activity events alone are not methodology proof. */
+function JobMethodologyPanel({jobId,jobStatus}:{jobId:string;jobStatus:string}) {
+  const [workers,setWorkers]=useState<JobWorkerMethodologyProvenance[]|null>(null);
+  const [error,setError]=useState(false);
+  const [revision,setRevision]=useState(0);
+  useEffect(()=>{
+    let cancelled=false;
+    setWorkers(null);
+    setError(false);
+    void fetchJobMethodologyProvenance(jobId).then(result=>{
+      if(!cancelled)setWorkers(result);
+    }).catch(()=>{if(!cancelled)setError(true);});
+    return ()=>{cancelled=true;};
+  },[jobId,jobStatus,revision]);
+  const messages:Record<JobWorkerMethodologyProvenance['reason'],string>={
+    completed_model_run:'A completed research model call recorded this pinned version’s full structured methodology in its input. This proves supply, not rule compliance.',
+    no_expertise_in_pinned_version:'This pinned Worker version contains no structured expertise. Changes in the Builder are not automatically applied to installed versions.',
+    invalid_expertise:'The pinned methodology was invalid, so the runtime omitted it entirely.',
+    expertise_over_context_budget:'The saved methodology exceeded this run’s context budget. The runtime omitted it rather than silently dropping rules.',
+    missing_completed_research_run:'No completed research model run is recorded for this assigned Worker. It may have been skipped or restored from an earlier checkpoint.',
+    missing_or_legacy_model_manifest:'A completed research run exists, but it did not record enough methodology provenance to verify what was supplied.',
+    model_manifest_version_mismatch:'The completed run’s stored methodology manifest does not match this Job’s pinned Worker version.',
+    research_not_yet_completed:'No completed research model run for this Worker has been recorded yet.',
+  };
+  return <section className="rounded-lg border border-border bg-panel/60 px-4 py-4" aria-label="Worker methodology provenance">
+    <div className="flex items-center justify-between gap-3">
+      <div>
+        <h3 className="text-sm font-semibold text-text">Worker methodology</h3>
+        <p className="text-xs text-text-muted mt-1">Pinned version · completed model-run evidence · private rule text protected</p>
+      </div>
+      <button type="button" className="text-xs text-primary hover:underline" onClick={()=>setRevision(value=>value+1)}>Refresh</button>
+    </div>
+    {workers===null&&!error&&<p className="text-xs text-text-sub mt-3">Checking recorded methodology evidence…</p>}
+    {error&&<p role="status" className="mt-3 text-xs text-warn">Methodology proof could not be loaded. No conclusion about this Job’s methodology can be drawn yet. Select Refresh to retry.</p>}
+    {workers?.length===0&&<p className="mt-3 text-xs text-text-sub">No pinned Worker assignment was found. Methodology supply is not verified.</p>}
+    {workers&&workers.length>0&&<div className="mt-3 space-y-3">
+      {workers.map(worker=><div key={`${worker.workerId}:${worker.workerVersionId}`} className="rounded-md border border-border-dim p-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-text">{worker.workerName} <span className="text-text-muted font-normal">· {worker.role==='lead'?'Lead':'Supporting Worker'}</span></p>
+            <p className="mt-1 text-[11px] text-text-muted break-all">Pinned version: {worker.workerVersionId}</p>
+          </div>
+          <span className={`text-[11px] font-medium shrink-0 ${worker.state==='supplied'?'text-accent':worker.state==='not_supplied'?'text-warn':'text-text-sub'}`}>
+            {worker.state==='supplied'?'Supplied to model':worker.state==='not_supplied'?'Not supplied':worker.state==='pending'?'Pending':'Not verifiable'}
+          </span>
+        </div>
+        <p className="mt-2 text-xs text-text-sub leading-relaxed">{messages[worker.reason]}</p>
+        <p className="mt-1 text-[11px] text-text-muted">{worker.entryCount} structured entries in the pinned version · AI guidance only; no deterministic enforcement</p>
+      </div>)}
+    </div>}
+  </section>;
+}
 
 type JobWorkspaceTab = 'conversation' | 'team' | 'result' | 'activity';
 
@@ -831,6 +884,7 @@ export function JobWorkspace() {
         {activeTab === 'activity' && (
           <div data-workspace-scroll className="overflow-y-auto h-full px-5 py-5">
             <div className="max-w-xl space-y-3">
+              {productionConversation && <JobMethodologyPanel jobId={job.id} jobStatus={job.status} />}
               <p className="text-xs font-medium text-text-muted uppercase tracking-wider">Job activity</p>
               {jobEvents.length === 0 && <p className="text-xs text-text-muted">No events have been recorded for this Job yet.</p>}
               {jobEvents.map((event) => <div key={event.id} className="rounded-lg border border-border bg-panel px-4 py-3">

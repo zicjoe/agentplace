@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getDatabasePool } from '@agent-place/db';
-import { parsePinnedWorkerExpertise, type PinnedWorkerExpertise } from './expertiseRuntime.js';
+import { parsePinnedWorkerExpertise, assessJobWorkerMethodology, type PinnedWorkerExpertise, type CompletedResearchRunMethodology, type JobWorkerMethodologyResult } from './expertiseRuntime.js';
 
 export type WorkerOrigin = 'agentplace-original' | 'community' | 'custom';
 export type UserWorkerStatus = 'working' | 'monitoring' | 'standby' | 'needs-you' | 'paused' | 'limited' | 'blocked' | 'issue' | 'removed';
@@ -174,3 +174,36 @@ export async function getJobPinnedWorkerExpertise(ownerUserId:string,jobId:strin
 }
 
 export {creatorGuidancePrompt, expertiseRuntimeManifest} from './expertiseRuntime.js';
+
+/**
+ * Owner-scoped, read-only proof of which pinned Worker methodology actually
+ * appeared in a COMPLETED research model-run manifest. No private rule text or
+ * entry IDs are returned to the hirer. Historical Jobs remain unverified when
+ * no trustworthy model-run manifest exists; we never fabricate an event.
+ */
+export async function getJobMethodologyProvenance(ownerUserId:string,jobId:string):Promise<JobWorkerMethodologyResult[]> {
+  const pins=await getDatabasePool().query<{
+    worker_id:string;worker_version_id:string;role:string;worker_name:string;instructions:unknown;job_status:string;
+  }>(`SELECT jw.worker_id,jw.worker_version_id,jw.role,d.name AS worker_name,v.instructions,j.status AS job_status
+    FROM job j
+    JOIN job_worker jw ON jw.job_id=j.id AND jw.owner_user_id=j.owner_user_id
+    JOIN worker_version v ON v.id=jw.worker_version_id AND v.worker_definition_id=jw.worker_id
+    JOIN worker_definition d ON d.id=jw.worker_id
+    WHERE j.owner_user_id=$1 AND j.id=$2
+    ORDER BY CASE WHEN jw.role='lead' THEN 0 ELSE 1 END,jw.worker_id`,[ownerUserId,jobId]);
+  if(pins.rows.length===0)return [];
+  const runs=await getDatabasePool().query<{
+    id:string;worker_id:string;task_kind:string;context_manifest:unknown;
+  }>(`SELECT id,worker_id,task_kind,context_manifest FROM model_run
+    WHERE owner_user_id=$1 AND job_id=$2 AND status='completed'
+      AND task_kind IN ('research-web','specialist-web-research')
+    ORDER BY created_at DESC,id DESC`,[ownerUserId,jobId]);
+  const completed:CompletedResearchRunMethodology[]=runs.rows.map(row=>({
+    id:row.id,workerId:row.worker_id,taskKind:row.task_kind,contextManifest:row.context_manifest,
+  }));
+  return pins.rows.map(row=>assessJobWorkerMethodology({
+    workerId:row.worker_id,workerName:row.worker_name,workerVersionId:row.worker_version_id,
+    role:row.role==='lead'?'lead':'supporting',instructions:row.instructions,
+  },completed,['COMPLETED','FAILED_FINAL','BLOCKED'].includes(row.job_status)));
+}
+export type {JobWorkerMethodologyResult} from './expertiseRuntime.js';

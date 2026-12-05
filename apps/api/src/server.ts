@@ -116,7 +116,7 @@ import {
 import { getRouteDecisionForJob } from '@agent-place/router';
 import { listJobIntelligenceEvidence } from '@agent-place/intelligence';
 import { createJob, enqueueIntelligenceTask, getIntelligenceTask, getLatestIntelligenceTask, getJob, getJobEvidence, jobStatuses, listActivity, listJobs, setJobConversation, type JobDraft } from '@agent-place/jobs';
-import { getUserWorker, installWorker, listUserWorkers, listWorkerCatalog, updateInstalledWorkerVersion, updateUserWorker, type UserWorkerStatus } from '@agent-place/workers';
+import { getUserWorker, getJobMethodologyProvenance, installWorker, listUserWorkers, listWorkerCatalog, updateInstalledWorkerVersion, updateUserWorker, type UserWorkerStatus } from '@agent-place/workers';
 import { createAgentAccount, createWatchWallet, connectWallet, getWallet, listAgentAccounts, listWallets, observeWalletNetwork, updateWallet, type WalletNamespace } from '@agent-place/wallets';
 import {
   createRequestId,
@@ -1934,6 +1934,19 @@ This is a sandbox creator test. Do not claim that passing self-certifies safety.
     });
     job = (await setJobConversation(identity.appUserId, job.id, conversationId)) ?? job;
     writeJson(res, 201, { job });
+    return;
+  }
+
+  // Per-Job, owner-scoped methodology proof is derived from completed model-run
+  // manifests rather than a draft or a pre-invocation activity claim.
+  const jobMethodologyMatch = url.pathname.match(/^\/api\/v1\/jobs\/([^/]+)\/creator-methodology$/);
+  if (jobMethodologyMatch && req.method === 'GET') {
+    const identity = await requireIdentity(req);
+    const jobId = decodeURIComponent(jobMethodologyMatch[1] ?? '');
+    const job = await getJob(identity.appUserId, jobId);
+    if (!job) return writeJson(res, 404, {error:'not_found',message:'Job not found.',requestId});
+    const workers = await getJobMethodologyProvenance(identity.appUserId,jobId);
+    writeJson(res, 200, {jobId,workers});
     return;
   }
 

@@ -1,3 +1,10 @@
+## M17 Stage 2C-A — Methodology provenance observability correction (review candidate)
+
+- Job Workspace → Activity displays redacted per-Worker methodology status from owner-scoped pinned versions and completed research model-run manifests.
+- Separates supplied, not supplied, pending, and not verifiable; missing or legacy evidence is never presented as a success.
+- Moves new methodology activity messages after the completed model-run record; no false pre-call supply claims and no silence for empty methods.
+- Preserves private creator IP, version isolation, research-only authority boundaries, and existing deployments. No migration.
+
 ## M17 Stage 2C-A — Pinned Runtime Expertise Grounding (review candidate)
 
 - Bind private creator rules, exceptions, examples and evidence requirements to read-only research for the exact Job-pinned Worker version, including supporting specialists.
