@@ -1,3 +1,11 @@
+## v0.17.0 — M17 Stage 2A.1 UX Refinement: One Contextual Working Indicator
+
+- Keep one live, truthful request-status message in the Agent Builder conversation; remove redundant full-size composer status and header working badge.
+- When the creator scrolls away during processing, show only a compact **Working · View latest** action and preserve their reading position through request phase transitions.
+- When a response arrives offscreen, switch to **New reply · View latest** until the creator returns to the newest message.
+- Preserve save/retry/guard behavior, private drafts and financial safety; no backend or schema changes.
+- Add pure scroll-state helpers and focused regression tests for the single-status experience.
+
 ## v0.17.0 — M17 Stage 2A.1 Production Fix: Visible Builder Processing
 
 - Correct the production case where the previous Agent Builder pending reply could be hidden below the scrollable conversation, leaving no visible response until the AI request finished.

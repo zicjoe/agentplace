@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { useAppState, useDispatch, uid } from '../state/AppContext';
 import { ResearchMarkdown } from './ResearchMarkdown';
 import { scrollConversationToEnd } from '../platform/scroll';
@@ -9,6 +9,7 @@ import { WorkerCreateStart } from './WorkerCreateStart';
 import { initialWorkerJobContract, WORKER_CREATION_STARTERS } from '../platform/workerCreationStart';
 import { appendBuilderSuggestion, builderDraftChangeSections, builderInputProblem, builderTemplateInstruction, builderTurnMode } from '../platform/builderConversation';
 import { builderProcessingDetail, type BuilderProcessingPhase } from '../platform/builderProcessing';
+import { isBuilderConversationNearBottom, showBuilderScrollAwayStatus } from '../platform/builderScroll';
 
 // ── Draft initial state ───────────────────────────────────────────────────────
 
@@ -276,10 +277,16 @@ export function AgentBuilder() {
   const [mobileTab, setMobileTab] = useState<'chat' | 'draft'>('chat');
   const [isStreaming, setIsStreaming] = useState(false);
   const [processingPhase, setProcessingPhase] = useState<BuilderProcessingPhase | null>(null);
+  const [isAtLatest, setIsAtLatest] = useState(true);
+  const [hasUnreadBuilderReply, setHasUnreadBuilderReply] = useState(false);
   const [failedInitialBrief, setFailedInitialBrief] = useState<string | null>(null);
   const [failedBuilderTurn, setFailedBuilderTurn] = useState<{ text:string; mode:'teach'|'edit' } | null>(null);
   const [sessionReady, setSessionReady] = useState(!state.activeCreationId);
   const messageScrollRef = useRef<HTMLDivElement>(null);
+  // Follow new messages by default, but respect creators who scroll up to read
+  // their previous decisions while a Builder request is running.
+  const followLatestRef = useRef(true);
+  const wasProcessingRef = useRef(false);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const assetCreationPromiseRef = useRef<Promise<string> | null>(null);
   // Block a second model call before React has committed the disabled send state.
@@ -291,12 +298,43 @@ export function AgentBuilder() {
   const saveSequenceRef = useRef(0);
   const lastPersistedDraftSignatureRef = useRef(initialAsset?.workerDraft ? draftSignature(initialAsset.workerDraft) : '');
 
-  useEffect(() => {
-    // The indicator is a separate message below the transcript. It must trigger
-    // scrolling when it appears and when the real request advances, not just
-    // when the user message changes. Only scroll the conversation pane.
+  function handleBuilderConversationScroll() {
+    const nearLatest = isBuilderConversationNearBottom(messageScrollRef.current);
+    followLatestRef.current = nearLatest;
+    setIsAtLatest(nearLatest);
+    if (nearLatest) setHasUnreadBuilderReply(false);
+  }
+
+  function goToLatestBuilderActivity() {
+    followLatestRef.current = true;
     scrollConversationToEnd(messageScrollRef.current);
+    setIsAtLatest(true);
+    setHasUnreadBuilderReply(false);
+  }
+
+  useLayoutEffect(() => {
+    // Keep the single inline pending reply visible when the creator is following
+    // the latest conversation. Never pull them back down after they scroll away.
+    if (followLatestRef.current) {
+      scrollConversationToEnd(messageScrollRef.current);
+      setIsAtLatest(true);
+    } else {
+      setIsAtLatest(isBuilderConversationNearBottom(messageScrollRef.current));
+    }
   }, [messages, isStreaming, processingPhase, showTemplateLibrary]);
+
+  useEffect(() => {
+    if (isStreaming) {
+      wasProcessingRef.current = true;
+      return;
+    }
+    // When the creator was reviewing older messages as the reply arrived,
+    // replace the working fallback with a small unread-reply jump control.
+    if (wasProcessingRef.current && !followLatestRef.current) {
+      setHasUnreadBuilderReply(true);
+    }
+    wasProcessingRef.current = false;
+  }, [isStreaming]);
 
   useEffect(() => {
     if (!input.trim()) return;
@@ -447,6 +485,10 @@ export function AgentBuilder() {
     setInput('');
     const userMessage:BuilderMessage={ id: uid(), role: 'user', content: text };
     setMessages((prev) => [...prev, userMessage]);
+    // Sending an instruction is an explicit move to the latest activity.
+    followLatestRef.current = true;
+    setIsAtLatest(true);
+    setHasUnreadBuilderReply(false);
     if (!state.user) {
       dispatch({
         type:'SET_IDENTITY_CHECKPOINT',
@@ -468,6 +510,10 @@ export function AgentBuilder() {
   async function processBuilderTurn(text:string, retryInitial = false, retryMode?:'teach'|'edit', submittedMessage?: BuilderMessage) {
     if (pendingTurnRef.current) return;
     pendingTurnRef.current = true;
+    // Retrying an older message must also reveal the new pending reply.
+    followLatestRef.current = true;
+    setIsAtLatest(true);
+    setHasUnreadBuilderReply(false);
     const mode:'build'|'edit'|'teach'=retryMode??builderTurnMode(text, step !== 'idle' && !retryInitial, teachMode || step === 'teach-prompt');
     const baseDraft=step==='idle'?seedDraftForBuilder(text):draft;
     if(step==='idle'){
@@ -800,11 +846,10 @@ You can keep editing or testing this Worker from Agent Builder.`);
           <p className="text-base font-semibold text-text truncate">{draft.name && draft.name !== 'Untitled Creator Worker' ? draft.name : 'Create a Worker'}</p>
           <p className="text-xs text-text-muted hidden sm:block">One conversation · shape, teach, refine</p>
           <p className={`text-[11px] mt-0.5 ${isStreaming?'text-primary':saveStatus==='error'?'text-danger':'text-text-dim'}`}>
-            {isStreaming ? 'Agent Builder is working…' : input.trim() ? 'Unsent input — not saved yet' : saveStatus==='error' ? 'Could not save conversation — retry' : saveStatus==='saving' ? 'Saving conversation…' : saveStatus==='saved' ? 'Conversation saved' : savedAssetId ? 'Draft not yet synchronized' : 'A private draft is created only when you send your first message'}
+            {isStreaming ? 'Private Worker draft' : input.trim() ? 'Unsent input — not saved yet' : saveStatus==='error' ? 'Could not save conversation — retry' : saveStatus==='saving' ? 'Saving conversation…' : saveStatus==='saved' ? 'Conversation saved' : savedAssetId ? 'Draft not yet synchronized' : 'A private draft is created only when you send your first message'}
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          {isStreaming && <span aria-hidden="true" className="flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary"><span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />Working</span>}
           {saveStatus==='error' && savedAssetId && <button type="button" onClick={retrySavingSession} className="text-xs text-danger border border-danger/30 rounded-lg px-2 py-1.5">Retry save</button>}
           <button type="button" disabled={!reviewActionsAvailable} onClick={openReleaseReview} className="rounded-xl bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-40">Review & test</button>
           <button onClick={closeSurface} className="text-text-muted hover:text-text p-2 rounded-lg transition-colors" aria-label="Close Builder">
@@ -813,7 +858,7 @@ You can keep editing or testing this Worker from Agent Builder.`);
         </div>
       </div>
 
-      <div ref={messageScrollRef} data-workspace-scroll className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-7 py-6 space-y-5">
+      <div ref={messageScrollRef} onScroll={handleBuilderConversationScroll} data-workspace-scroll className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-7 py-6 space-y-5">
         {!sessionReady && <div className="py-8 text-center space-y-3" role="status" aria-live="polite">
           <p className="text-sm text-text-sub">{restoreIssue ?? 'Restoring your Worker and conversation…'}</p>
           {restoreIssue && <button type="button" className="text-xs text-primary underline underline-offset-2" onClick={() => dispatch({type: 'SET_CREATOR_SURFACE', surface: 'creator-home'})}>Open My creations</button>}
@@ -851,17 +896,6 @@ You can keep editing or testing this Worker from Agent Builder.`);
             </div>
           </div>
         ))}
-        {isStreaming && <div aria-hidden="true" className="flex items-center gap-3 max-w-xl" data-builder-pending-reply>
-          <div className="shrink-0 w-8 h-8 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-[10px] font-bold text-primary">AP</div>
-          <div className="flex items-center gap-3 rounded-2xl border border-primary/15 bg-panel-raised px-4 py-3 text-sm text-text-sub shadow-sm">
-            <span>Agent Builder is working</span>
-            <span className="inline-flex items-center gap-1" >
-              <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" style={{ animationDelay:'0ms' }} />
-              <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" style={{ animationDelay:'150ms' }} />
-              <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" style={{ animationDelay:'300ms' }} />
-            </span>
-          </div>
-        </div>}
         {showTemplateLibrary && (
           <div className="max-w-2xl w-full mx-auto border border-border rounded-xl bg-panel p-3" role="group" aria-label="Editable Worker templates">
             <p className="text-xs font-semibold text-text mb-1">Choose an editable starting point</p>
@@ -876,22 +910,39 @@ You can keep editing or testing this Worker from Agent Builder.`);
             </div>
           </div>
         )}
+        {isStreaming && <div role="status" aria-live="polite" aria-atomic="true" aria-label="Agent Builder is working" className="flex items-start gap-3 max-w-xl" data-builder-pending-reply>
+          <div aria-hidden="true" className="shrink-0 w-8 h-8 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-[10px] font-bold text-primary">AP</div>
+          <div className="rounded-2xl border border-primary/15 bg-panel-raised px-4 py-3 text-sm text-text-sub shadow-sm min-w-0">
+            <div className="flex items-center gap-3">
+              <span>Agent Builder is working…</span>
+              <span aria-hidden="true" className="inline-flex items-center gap-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-primary motion-safe:animate-pulse" style={{ animationDelay:'0ms' }} />
+                <span className="h-1.5 w-1.5 rounded-full bg-primary motion-safe:animate-pulse" style={{ animationDelay:'150ms' }} />
+                <span className="h-1.5 w-1.5 rounded-full bg-primary motion-safe:animate-pulse" style={{ animationDelay:'300ms' }} />
+              </span>
+            </div>
+            <p className="mt-1 text-xs leading-relaxed text-text-muted">{builderProcessingDetail(processingPhase)}</p>
+          </div>
+        </div>}
+
       </div>
 
       {sessionReady && (
         <div className="px-4 sm:px-7 py-4 border-t border-border-dim shrink-0 bg-bg/95">
-          {isStreaming && (
-            <div role="status" aria-live="polite" aria-atomic="true" aria-label="Agent Builder is working" data-builder-working-status className="mb-3 flex items-center gap-3 rounded-xl border border-primary/20 bg-primary/[0.07] px-3 py-2.5">
-              <span aria-hidden="true" className="shrink-0 inline-flex items-center gap-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" style={{animationDelay:'0ms'}} />
-                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" style={{animationDelay:'150ms'}} />
-                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" style={{animationDelay:'300ms'}} />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-xs font-semibold text-text">Agent Builder is working…</span>
-                <span className="block text-[11px] leading-relaxed text-text-muted">{builderProcessingDetail(processingPhase)}</span>
-              </span>
-            </div>
+          {showBuilderScrollAwayStatus(isStreaming, isAtLatest) && (
+            <button type="button" data-builder-working-status onClick={goToLatestBuilderActivity}
+              aria-label="Agent Builder is working. Go to latest conversation activity"
+              className="mb-3 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/[0.07] px-3 py-1.5 text-xs font-medium text-text-sub hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary">
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary motion-safe:animate-pulse" />
+              <span>Working · View latest</span>
+              <span aria-hidden="true">↓</span>
+            </button>
+          )}
+          {!isStreaming && hasUnreadBuilderReply && !isAtLatest && (
+            <button type="button" data-builder-new-reply onClick={goToLatestBuilderActivity}
+              className="mb-3 inline-flex items-center gap-2 rounded-full border border-border bg-panel-raised px-3 py-1.5 text-xs font-medium text-text-sub hover:bg-panel focus-visible:outline-2 focus-visible:outline-primary">
+              New reply · View latest <span aria-hidden="true">↓</span>
+            </button>
           )}
           {(messages.length > 0 || savedAssetId) && (
             <div className="flex flex-wrap gap-2 mb-2" aria-label="Builder conversation shortcuts">

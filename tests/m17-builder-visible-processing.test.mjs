@@ -17,17 +17,23 @@ test('Builder processing labels are based on real network phases, not fabricated
   assert.equal(result.status, 0, result.stderr || result.stdout);
 });
 
-test('Builder displays pending feedback persistently beside the composer and in the conversation', () => {
+test('Builder shows one primary pending reply and a scroll-away-only fallback', () => {
   assert.match(builder, /data-builder-working-status/);
   assert.match(builder, /data-builder-pending-reply/);
   assert.match(builder, /role="status" aria-live="polite" aria-atomic="true" aria-label="Agent Builder is working"/);
   assert.match(builder, /Agent Builder is working…/);
-  const afterScroll = builder.indexOf('</div>\n\n      {sessionReady && (', builder.indexOf('data-builder-pending-reply'));
-  const pinnedStatus = builder.indexOf('data-builder-working-status');
-  assert.ok(afterScroll !== -1 && pinnedStatus > afterScroll, 'Status must be outside the scrollable conversation, next to the composer');
+  assert.match(builder, /showBuilderScrollAwayStatus\(isStreaming, isAtLatest\)/);
+  assert.match(builder, /onScroll=\{handleBuilderConversationScroll\}/);
+  assert.match(builder, /onClick=\{goToLatestBuilderActivity\}/);
+  assert.match(builder, /useLayoutEffect\(\(\) => \{/);
   assert.match(builder, /\[messages, isStreaming, processingPhase, showTemplateLibrary\]/);
   assert.match(builder, /aria-label=\{isStreaming \? 'Agent Builder processing instruction' : 'Send Builder instruction'\}/);
   assert.match(builder, /motion-safe:animate-spin/);
+  assert.equal((builder.match(/role="status" aria-live="polite" aria-atomic="true" aria-label="Agent Builder is working"/g) ?? []).length, 1,
+    'Only the inline message should announce processing to screen readers');
+  const fallbackStart = builder.indexOf('data-builder-working-status');
+  const fallbackSection = builder.slice(fallbackStart, builder.indexOf('{(messages.length > 0 || savedAssetId)', fallbackStart));
+  assert.doesNotMatch(fallbackSection, /builderProcessingDetail\(/, 'Avoid a second full processing message beside the composer');
 });
 
 test('Creating, saving and interpreting each update visible status from the real API path', () => {
