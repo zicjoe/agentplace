@@ -13,7 +13,7 @@ function typeLabelForAsset(asset: CreatorAsset): string {
 function AssetRow({ asset }: { asset: CreatorAsset }) {
   const dispatch = useDispatch();
 
-  const label = asset.workerDraft?.name ?? asset.workflowDraft?.name ?? asset.capabilityDraft?.name ?? 'Unnamed';
+  const label = (asset.type === 'worker' && asset.visibility === 'draft' ? asset.draftDisplayName : undefined) ?? asset.workerDraft?.name ?? asset.workflowDraft?.name ?? asset.capabilityDraft?.name ?? 'Unnamed';
   const typeLabel = asset.type === 'worker' ? 'Worker' : asset.type === 'workflow' ? 'Workflow' : 'Capability';
   const visLabel = asset.visibility === 'private' ? 'Private' : asset.visibility === 'public' ? 'Public' : asset.visibility;
   const version = asset.version ?? '0.1.0';
@@ -43,6 +43,7 @@ function AssetRow({ asset }: { asset: CreatorAsset }) {
           <div className="flex items-center gap-2 mt-0.5">
             <span className="text-[10px] font-mono uppercase tracking-wider text-text-muted border border-border-dim rounded px-1.5 py-0.5">{typeLabel}</span>
             <span className="text-[10px] font-mono text-text-dim">{visLabel}</span>
+            {asset.type === 'worker' && asset.visibility === 'draft' && asset.draftDisplayName && <span className="text-[10px] text-accent">In progress</span>}
             {asset.workerDraft?.testResults && asset.workerDraft.testResults.length > 0 && (
               <span className="text-[10px] font-mono text-accent">Tested</span>
             )}

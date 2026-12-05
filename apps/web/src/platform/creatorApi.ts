@@ -15,7 +15,7 @@ interface ApiDiscoverItem {
   requiredCapabilities:string[]; lastUpdated:string; forkSourceId?:string; forkSourceName?:string; forkSourceCreator?:string; allowsCustomization:boolean; jobsCompleted?:number; completionRate?:number; medianResponse?:string; costAccuracy?:number;
 }
 interface ApiCreatorAsset {
-  id:string; type:'worker'|'workflow'|'capability'; visibility:'draft'|'tested'|'private'|'unlisted'|'published'|'retired'; name:string; version:string;
+  id:string; type:'worker'|'workflow'|'capability'; visibility:'draft'|'tested'|'private'|'unlisted'|'published'|'retired'; name:string; draftDisplayName?:string; version:string;
   versionHistory?:Array<{versionId:string;version:string;releasedAt:string}>;
   createdAt:string; updatedAt:string; worker?:ApiWorkerDraft; workflow?:ApiWorkflowDraft; capability?:ApiCapabilityDraft;
   lineage?:{sourceType:'worker'|'workflow'|'capability';sourceId:string;sourceVersionId?:string;sourceName:string;sourceCreator:string};
@@ -79,7 +79,7 @@ function workerDraft(value:ApiWorkerDraft):WorkerDraftData{
   return {name:value.name,jobContract:value.mission,responsibilities:value.responsibilities,antiJobs:value.antiJobs,method:value.method,collaborators:(value.collaborators??[]).map((item,index)=>({id:`collab-${index}`,role:item.role,...(item.pinnedWorkerId?{pinnedWorkerId:item.pinnedWorkerId}:{ }),roleBased:item.roleBased??false,whenUsed:item.whenUsed,contextShared:item.contextShared,required:item.required,authorityBoundary:item.authorityBoundary})),capabilities:value.capabilityRequirements,routineTemplates:[],authorityDefault:value.authorityDefault,serviceBudget:'Creator Worker service budget is configured separately',testCases:[],testResults:[],networks:value.networks,pricing:{type:'free'},...(value.lineage?{lineageSourceId:value.lineage.sourceId,lineageSourceName:value.lineage.sourceName,lineageSourceCreator:value.lineage.sourceCreator}:{})};
 }
 function fromAsset(value:ApiCreatorAsset):CreatorAsset{
-  const out:CreatorAsset={id:value.id,type:value.type,visibility:creatorVisibility(value.visibility),version:value.version,...(value.versionHistory?{versionHistory:value.versionHistory.map((item)=>({versionId:item.versionId,version:item.version,releasedAt:new Date(item.releasedAt)}))}:{}),createdAt:new Date(value.createdAt),updatedAt:new Date(value.updatedAt)};
+  const out:CreatorAsset={id:value.id,type:value.type,visibility:creatorVisibility(value.visibility),...(value.draftDisplayName?{draftDisplayName:value.draftDisplayName}:{}),version:value.version,...(value.versionHistory?{versionHistory:value.versionHistory.map((item)=>({versionId:item.versionId,version:item.version,releasedAt:new Date(item.releasedAt)}))}:{}),createdAt:new Date(value.createdAt),updatedAt:new Date(value.updatedAt)};
   const pricing=value.pricing?{type:value.pricing.model==='free'?'free' as const:'paid' as const,label:value.pricing.label,model:value.pricing.model,amountCents:value.pricing.amountCents}:{type:'free' as const,model:'free' as const,amountCents:0};
   if(value.worker){out.workerDraft=workerDraft(value.worker);out.workerDraft.pricing=pricing;}
   if(value.workflow)out.workflowDraft={...value.workflow,pricing} as WorkflowDraftData;

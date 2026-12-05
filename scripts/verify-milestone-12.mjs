@@ -75,7 +75,10 @@ if (/PRIVATE_KEY|MNEMONIC|SEED_PHRASE/.test(api)) throw new Error('M12 creator A
 
 
 const agentBuilder = readFileSync('apps/web/src/components/AgentBuilder.tsx', 'utf8');
-for (const token of ['fetchCreatorBuilderSession','saveCreatorBuilderSession','interpretCreatorBuilderTurn','processBuilderTurn','addUserChoice','Continue editing','Saving privately does **not** end Agent Builder']) {
+// Creation continuity is an API/session contract, not a requirement to retain the legacy
+// 'Continue editing' wizard button. M17 Stage 2A.1 keeps the composer available and
+// deliberately moves testing/installation actions out of ordinary chat replies.
+for (const token of ['fetchCreatorBuilderSession','saveCreatorBuilderSession','interpretCreatorBuilderTurn','processBuilderTurn','addUserChoice','Saving privately does **not** end Agent Builder']) {
   if (!agentBuilder.includes(token)) throw new Error(`M12 conversational Builder continuity missing ${token}`);
 }
 if (agentBuilder.includes('applyConversationalEdit') || agentBuilder.includes('draftFromIntent')) throw new Error('M12 Agent Builder must not fall back to regex/keyword conversational interpretation.');

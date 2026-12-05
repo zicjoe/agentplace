@@ -709,6 +709,8 @@ export interface CreatorAsset {
   id: string;
   type: CreatorAssetType;
   visibility: CreatorAssetVisibility;
+  /** Saved conversational draft title (not the published Worker-version name). */
+  draftDisplayName?: string;
   version?: string;
   versionHistory?: Array<{ versionId: string; version: string; releasedAt: Date }>;
   createdAt: Date;

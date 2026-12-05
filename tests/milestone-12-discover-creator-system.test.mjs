@@ -78,7 +78,7 @@ test('M12 Agent Builder is generic and uses real sandbox Jobs',()=>{
   assert.match(builder,/interpretCreatorBuilderTurn/);
   assert.match(builder,/seedDraftForBuilder/);
   assert.match(builder,/testCreatorWorker/);
-  assert.match(builder,/Open real test Job/);
+  assert.match(builder,/Open test Job/);
   assert.match(builder,/Teach Mode active/);
   assert.doesNotMatch(builder,/WHALE_MEME_DRAFT|Prototype acceptance suite|8 \/ 8 passed/);
 });
@@ -93,10 +93,11 @@ test('M12 Agent Builder conversation choices and draft continuity are durable',(
   assert.match(creatorApi,/fetchCreatorBuilderSession/);
   assert.match(creatorApi,/saveCreatorBuilderSession/);
   assert.match(builder,/addUserChoice/);
-  assert.match(builder,/choose\('Use privately'/);
+  assert.match(builder,/function confirmPrivateInstall/);
+  assert.match(builder,/window\.confirm\('Install this saved Worker privately/);
   assert.match(builder,/Saving privately does \*\*not\*\* end Agent Builder/);
-  assert.match(builder,/Continue editing/);
-  assert.match(builder,/Restoring Builder conversation/);
+  assert.match(builder,/Edit or combine/);
+  assert.match(builder,/Restoring your Worker and conversation/);
   assert.doesNotMatch(builder,/step !== 'published'/);
   const clearIndex=createMenu.indexOf("SET_ACTIVE_CREATION', id: null");
   const openIndex=createMenu.indexOf("SET_CREATOR_SURFACE', surface: 'agent-builder'");

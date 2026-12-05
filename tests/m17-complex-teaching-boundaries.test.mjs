@@ -50,7 +50,8 @@ test('M17 teach composer exposes visible limits, multiline input and recovery wi
   assert.match(builder, /input\.length\.toLocaleString\(\)/);
   assert.match(builder, /Your text has not been cut/);
   assert.match(builder, /setFailedBuilderTurn\(\{text,mode\}\)/);
-  assert.match(builder, /Retry this \{failedBuilderTurn\.mode/);
+  assert.match(builder, /Retry this message/);
+  assert.match(builder, /processBuilderTurn\(failedBuilderTurn\.text, false, failedBuilderTurn\.mode\)/);
   assert.match(builder, /setFailedBuilderTurn\(null\)/);
   assert.match(builder, /builderInputProblem\(input, Boolean\(savedAssetId\), CREATOR_BUILDER_MESSAGE_LIMIT\)/);
 });

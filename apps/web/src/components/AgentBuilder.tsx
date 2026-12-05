@@ -7,7 +7,7 @@ import { createCreatorWorker, createCreatorWorkerVersion, fetchCreatorBuilderSes
 import { installDurableWorker } from '../platform/workApi';
 import { WorkerCreateStart } from './WorkerCreateStart';
 import { initialWorkerJobContract, WORKER_CREATION_STARTERS } from '../platform/workerCreationStart';
-import { appendBuilderSuggestion, builderInputProblem, builderTemplateInstruction, builderTurnMode } from '../platform/builderConversation';
+import { appendBuilderSuggestion, builderDraftChangeSections, builderInputProblem, builderTemplateInstruction, builderTurnMode } from '../platform/builderConversation';
 
 // ── Draft initial state ───────────────────────────────────────────────────────
 
@@ -62,16 +62,16 @@ function DraftSection({ title, children, collapsible, defaultOpen = true }: {
     <div className="border-b border-border-dim last:border-0">
       <button
         onClick={() => collapsible && setOpen(!open)}
-        className={`w-full flex items-center justify-between px-4 py-2.5 text-left ${collapsible ? 'hover:bg-panel-raised cursor-pointer' : 'cursor-default'}`}
+        className={`w-full flex items-center justify-between px-5 py-3 text-left ${collapsible ? 'hover:bg-panel-raised cursor-pointer' : 'cursor-default'}`}
       >
-        <span className="text-[10px] font-mono uppercase tracking-wider text-text-dim">{title}</span>
+        <span className="text-[11px] font-semibold tracking-[0.015em] text-text-muted">{title}</span>
         {collapsible && (
           <svg className={`w-3 h-3 text-text-dim transition-transform ${open ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
           </svg>
         )}
       </button>
-      {open && <div className="px-4 pb-3">{children}</div>}
+      {open && <div className="px-5 pb-4">{children}</div>}
     </div>
   );
 }
@@ -80,7 +80,7 @@ function CreatorUserMessage({ content }: { content: string }) {
   const [expanded, setExpanded] = useState(false);
   const longBrief = content.length > 450;
   return (
-    <div className="rounded-xl px-4 py-3 text-sm leading-relaxed bg-primary text-white rounded-br-sm min-w-0">
+    <div className="rounded-2xl px-4 py-3 text-sm leading-[1.75] bg-primary/90 text-white rounded-br-md min-w-0 shadow-sm">
       <div
         className="whitespace-pre-wrap break-words"
         style={longBrief && !expanded ? { display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' } : undefined}
@@ -118,20 +118,26 @@ function LiveDraftPanel({ draft, step, testJobId }: { draft: WorkerDraftData; st
 
   return (
     <div className="h-full min-h-0 overflow-y-auto overscroll-contain">
-      <div className="px-4 py-3 border-b border-border-dim">
-        <p className="text-[10px] font-mono uppercase tracking-wider text-text-dim mb-0.5">Live Worker Draft</p>
-        <p className="text-sm font-semibold text-text">{draft.name || 'Untitled Worker'}</p>
+      <div className="px-5 py-5 border-b border-border-dim bg-gradient-to-b from-primary/[0.075] to-transparent">
+        <p className="text-[11px] font-medium text-text-muted mb-2">Your Worker · Live draft</p>
+        <h2 className="text-lg font-semibold text-text tracking-tight break-words">{draft.name || 'Untitled Worker'}</h2>
+        <div className="flex flex-wrap items-center gap-2 mt-3">
+          <span className="rounded-full border border-accent/25 bg-accent/10 px-2.5 py-1 text-[11px] font-medium text-accent">{draft.authorityDefault.toLowerCase().includes('no wallet authority') ? 'No wallet authority' : 'Review authority'}</span>
+          <span className="rounded-full border border-border px-2.5 py-1 text-[11px] text-text-sub">{draft.pricing.type === 'free' ? 'Free' : 'Pricing configured'}</span>
+          <span className="rounded-full border border-border px-2.5 py-1 text-[11px] text-text-sub">{testJobId ? 'Test started' : 'Not tested'}</span>
+        </div>
+        <p className="text-xs text-text-muted leading-relaxed mt-3">This is a creator draft, not an activated Worker. Capabilities are requested, not proof of live provider availability.</p>
       </div>
 
       <DraftSection title="Job Contract">
-        <p className="text-xs text-text-sub leading-relaxed">{draft.jobContract || '—'}</p>
+        <p className="text-[13px] text-text-sub leading-[1.75]">{draft.jobContract || '—'}</p>
       </DraftSection>
 
       {draft.responsibilities.length > 0 && (
         <DraftSection title="Responsibilities">
           <ul className="space-y-1">
             {draft.responsibilities.map((r) => (
-              <li key={r} className="text-xs text-text-sub flex items-start gap-1.5">
+              <li key={r} className="text-[13px] text-text-sub leading-[1.65] flex items-start gap-2">
                 <span className="text-text-dim mt-0.5 shrink-0">·</span>{r}
               </li>
             ))}
@@ -143,7 +149,7 @@ function LiveDraftPanel({ draft, step, testJobId }: { draft: WorkerDraftData; st
         <DraftSection title="Anti-jobs" collapsible defaultOpen={false}>
           <ul className="space-y-1">
             {draft.antiJobs.map((a) => (
-              <li key={a} className="text-xs text-text-sub flex items-start gap-1.5">
+              <li key={a} className="text-[13px] text-text-sub leading-[1.65] flex items-start gap-2">
                 <span className="text-danger mt-0.5 shrink-0">—</span>{a}
               </li>
             ))}
@@ -155,7 +161,7 @@ function LiveDraftPanel({ draft, step, testJobId }: { draft: WorkerDraftData; st
         <DraftSection title="Method / Expertise">
           <ul className="space-y-1">
             {draft.method.map((m) => (
-              <li key={m} className="text-xs text-text-sub flex items-start gap-1.5">
+              <li key={m} className="text-[13px] text-text-sub leading-[1.65] flex items-start gap-2">
                 <span className="text-accent mt-0.5 shrink-0">→</span>{m}
               </li>
             ))}
@@ -262,6 +268,8 @@ export function AgentBuilder() {
   const [teachMode, setTeachMode] = useState(false);
   const [showDetailedSetup, setShowDetailedSetup] = useState(false);
   const [showTemplateLibrary, setShowTemplateLibrary] = useState(false);
+  const [showReleasePanel, setShowReleasePanel] = useState(false);
+  const [restoreIssue, setRestoreIssue] = useState<string | null>(null);
   const [composerNotice, setComposerNotice] = useState('');
   const [saveStatus, setSaveStatus] = useState<'unsaved' | 'saving' | 'saved' | 'error'>('unsaved');
   const [mobileTab, setMobileTab] = useState<'chat' | 'draft'>('chat');
@@ -273,6 +281,9 @@ export function AgentBuilder() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const assetCreationPromiseRef = useRef<Promise<string> | null>(null);
   const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  // Prevent a newly created asset's route update from reloading its still-active
+  // Builder transcript over a pending model request.
+  const justCreatedIdRef = useRef<string | null>(null);
   const saveSequenceRef = useRef(0);
   const lastPersistedDraftSignatureRef = useRef(initialAsset?.workerDraft ? draftSignature(initialAsset.workerDraft) : '');
 
@@ -290,15 +301,24 @@ export function AgentBuilder() {
   useEffect(() => {
     const assetId = state.activeCreationId;
     if (!assetId) {
+      setRestoreIssue(null);
       setSessionReady(true);
+      return;
+    }
+    if (justCreatedIdRef.current === assetId) {
+      justCreatedIdRef.current = null;
       return;
     }
     const asset = (state.creatorAssets ?? []).find((item) => item.id === assetId);
     if (!asset?.workerDraft) {
-      setSessionReady(true);
+      // A bookmarked Builder route can arrive before authenticated Creator
+      // assets have finished hydrating. Never turn it into a blank new Worker.
+      setSessionReady(false);
+      setRestoreIssue(state.user ? 'This Worker is not available in your creations. Check your account or open My creations.' : 'Opening your saved Worker. Sign in if required.');
       return;
     }
     let cancelled = false;
+    setRestoreIssue(null);
     setSessionReady(false);
     setSavedAssetId(asset.id);
     setDraft(asset.workerDraft);
@@ -337,7 +357,7 @@ export function AgentBuilder() {
       if (!cancelled) setSessionReady(true);
     });
     return () => { cancelled = true; };
-  }, [state.activeCreationId]);
+  }, [state.activeCreationId, initialAsset?.id, state.user?.id]);
 
   useEffect(() => {
     if (!sessionReady || !savedAssetId || !state.user || isStreaming) return;
@@ -348,7 +368,12 @@ export function AgentBuilder() {
       const snapshot = { step, teachMode, ...(testJobId ? { testJobId } : {}), draft, messages };
       saveQueueRef.current = saveQueueRef.current.catch(() => undefined).then(async () => {
         await saveCreatorBuilderSession(savedAssetId, snapshot);
-        if (saveSequence === saveSequenceRef.current) setSaveStatus('saved');
+        if (saveSequence === saveSequenceRef.current) {
+          setSaveStatus('saved');
+          if (draft.name && draft.name !== 'Untitled Creator Worker') {
+            dispatch({type: 'UPDATE_CREATOR_ASSET', assetId: savedAssetId, updates: {draftDisplayName: draft.name}});
+          }
+        }
       }).catch((error) => {
         console.error('Could not persist Agent Builder conversation', error);
         if (saveSequence === saveSequenceRef.current) setSaveStatus('error');
@@ -367,13 +392,9 @@ export function AgentBuilder() {
   }
 
   function streamBuilderMessage(content: string) {
-    setIsStreaming(true);
-    const id = uid();
-    setMessages((prev) => [...prev, { id, role: 'builder', content: '' }]);
-    window.setTimeout(() => {
-      setMessages((prev) => prev.map((message) => message.id === id ? { ...message, content } : message));
-      setIsStreaming(false);
-    }, 700);
+    // Local guidance is immediate; do not simulate model streaming or display
+    // a fake AI-work state for a message generated entirely in the browser.
+    addBuilderMessage(content);
   }
 
   async function ensureSavedWorker(draftToSave: WorkerDraftData): Promise<string> {
@@ -381,7 +402,11 @@ export function AgentBuilder() {
     if (assetCreationPromiseRef.current) return assetCreationPromiseRef.current;
     const promise = createCreatorWorker({ ...draftToSave, testResults: [] }).then((asset) => {
       setSavedAssetId(asset.id);
+      justCreatedIdRef.current = asset.id;
       dispatch({ type: 'ADD_CREATOR_ASSET', asset });
+      // /create/worker/<id> makes reload, bookmarks and browser Back
+      // recover this precise owner-scoped draft instead of a new Builder.
+      dispatch({ type: 'SET_ACTIVE_CREATION', id: asset.id });
       lastPersistedDraftSignatureRef.current = draftSignature(asset.workerDraft ?? draftToSave);
       setSessionReady(true);
       return asset.id;
@@ -484,11 +509,13 @@ export function AgentBuilder() {
         else if(mode==='build'&&intent!=='TEST'&&intent!=='SAVE_PRIVATE'&&intent!=='PUBLISH')setStep('initial-response');
         else setStep('editing');
       }
-      addBuilderMessage(explicitActionOnly
+      const changedSections = builderDraftChangeSections(baseDraft, result.draft);
+      const reportedReply = `${explicitActionOnly
         ? `${result.reply}
 
 **Review the draft and use the explicit controls** to test, install privately, or publish. A chat interpretation cannot perform those actions for you.`
-        : result.reply);
+        : result.reply}\n\n${changedSections.length ? `**Validated draft changes:** ${changedSections.join(', ')}.` : '**Draft configuration unchanged.**'}`;
+      addBuilderMessage(reportedReply);
     } catch(value) {
       setIsStreaming(false);
       const detail=value instanceof Error?value.message:'Agent Builder intelligence is temporarily unavailable.';
@@ -712,92 +739,72 @@ You can keep editing or testing this Worker from Agent Builder.`);
   function actionButtonsFor(messageId: string) {
     if (messageId !== latestBuilderMessageId || isStreaming || !sessionReady) return null;
     if (failedBuilderTurn) return (
-      <div className="flex flex-wrap gap-2 pt-2">
-        <button onClick={() => void processBuilderTurn(failedBuilderTurn.text, false, failedBuilderTurn.mode)} className="px-4 py-2 text-xs font-medium bg-primary text-white rounded-lg hover:bg-primary-hover transition-colors">Retry this {failedBuilderTurn.mode === 'teach' ? 'teaching' : 'editing'} turn</button>
-        <span className="text-xs text-text-muted self-center">The saved Worker draft remains unchanged if interpretation fails. Retrying may use AI credits.</span>
+      <div className="flex flex-wrap gap-2 pt-3">
+        <button type="button" onClick={() => void processBuilderTurn(failedBuilderTurn.text, false, failedBuilderTurn.mode)} className="rounded-xl border border-border px-3 py-2 text-xs font-medium text-text hover:bg-panel-raised">Retry this message</button>
+        <span className="self-center text-xs text-text-muted">Your previously saved draft is unchanged. Retrying may use AI credits.</span>
       </div>
     );
     if (step === 'initial-response' && failedInitialBrief) return (
-      <div className="flex flex-wrap gap-2 pt-2">
-        <button onClick={() => void processBuilderTurn(failedInitialBrief, true)} className="px-4 py-2 text-xs font-medium bg-primary text-white rounded-lg hover:bg-primary-hover transition-colors">Retry interpreting my brief</button>
-        <button onClick={() => choose('Teach unique expertise', handleTeachExpertise)} className="px-4 py-2 text-xs font-medium border border-border text-text-sub rounded-lg hover:bg-panel-raised transition-colors">Teach in smaller steps</button>
+      <div className="flex flex-wrap gap-2 pt-3">
+        <button type="button" onClick={() => void processBuilderTurn(failedInitialBrief, true)} className="rounded-xl border border-border px-3 py-2 text-xs font-medium text-text hover:bg-panel-raised">Retry interpreting my brief</button>
+        <button type="button" onClick={() => { startTeaching(); }} className="rounded-xl border border-border px-3 py-2 text-xs font-medium text-text-sub hover:bg-panel-raised">Teach in smaller steps</button>
       </div>
     );
-    if (step === 'initial-response') return (
-      <div className="flex flex-wrap gap-2 pt-2">
-        <button onClick={() => choose('Use existing expertise', handleUseExistingExpertise)} className="px-4 py-2 text-xs font-medium bg-primary text-white rounded-lg hover:bg-primary-hover transition-colors">Use existing expertise</button>
-        <button onClick={() => choose('Teach unique expertise', handleTeachExpertise)} className="px-4 py-2 text-xs font-medium border border-border text-text-sub rounded-lg hover:bg-panel-raised transition-colors">Teach unique expertise</button>
-      </div>
-    );
-    if (step === 'collaborators-added') return (
-      <div className="flex flex-wrap gap-2 pt-2">
-        <button onClick={() => choose('Teach unique expertise', handleTeachExpertise)} className="px-4 py-2 text-xs font-medium bg-primary text-white rounded-lg hover:bg-primary-hover transition-colors">Teach unique expertise</button>
-        <button onClick={() => choose('Test Worker', handleLooksRight)} className="px-4 py-2 text-xs font-medium border border-border text-text-sub rounded-lg hover:bg-panel-raised transition-colors">Test Worker</button>
-      </div>
-    );
-    if (step === 'teach-response') return (
-      <div className="flex flex-wrap gap-2 pt-2">
-        <button onClick={() => choose('Looks right — Test Worker', handleLooksRight)} className="px-4 py-2 text-xs font-medium bg-primary text-white rounded-lg hover:bg-primary-hover transition-colors">Looks right — Test Worker</button>
-        <button onClick={() => choose('Continue teaching', handleContinueTeaching)} className="px-4 py-2 text-xs font-medium border border-border text-text-sub rounded-lg hover:bg-panel-raised transition-colors">Continue teaching</button>
-      </div>
-    );
-    if (step === 'runtime-test-launched') return (
-      <div className="flex flex-wrap gap-2 pt-2">
-        {testJobId && <button onClick={() => dispatch({ type: 'SET_ACTIVE_JOB', id: testJobId })} className="px-3 py-1.5 text-xs bg-primary text-white rounded">Open real test Job</button>}
-        <button onClick={() => choose('Use privately', handleUsePrivately)} className="px-3 py-1.5 text-xs border border-border text-text-sub rounded">Use privately</button>
-        <button onClick={() => choose('Continue editing', handleContinueEditing)} className="px-3 py-1.5 text-xs border border-border text-text-sub rounded">Continue editing</button>
-      </div>
-    );
-    if (step === 'editing') return (
-      <div className="flex flex-wrap gap-2 pt-2">
-        <button onClick={() => choose('Test Worker', handleLooksRight)} className="px-4 py-2 text-xs font-medium bg-primary text-white rounded-lg hover:bg-primary-hover transition-colors">Test Worker</button>
-        <button onClick={() => choose('Use privately', handleUsePrivately)} className="px-4 py-2 text-xs font-medium border border-border text-text-sub rounded-lg hover:bg-panel-raised transition-colors">Use privately</button>
-        <button onClick={() => choose('Continue editing', handleContinueEditing)} className="px-4 py-2 text-xs font-medium border border-border text-text-sub rounded-lg hover:bg-panel-raised transition-colors">Continue editing</button>
-      </div>
-    );
-    if (step === 'private-saved') return (
-      <div className="flex flex-wrap gap-2 pt-2">
-        {savedAssetId && state.workers.some((worker) => worker.id === savedAssetId) && (
-          <button onClick={giveCreatedWorkerWork} className="px-4 py-2 text-xs font-medium bg-primary text-white rounded-lg hover:bg-primary-hover transition-colors">Give work →</button>
-        )}
-        <button onClick={() => choose('Test Worker', handleLooksRight)} className="px-4 py-2 text-xs font-medium bg-primary text-white rounded-lg hover:bg-primary-hover transition-colors">Test Worker</button>
-        <button onClick={() => choose('Continue editing', handleContinueEditing)} className="px-4 py-2 text-xs font-medium border border-border text-text-sub rounded-lg hover:bg-panel-raised transition-colors">Continue editing</button>
-        <button onClick={openWorker} className="px-4 py-2 text-xs font-medium border border-border text-text-sub rounded-lg hover:bg-panel-raised transition-colors">Open in Workers</button>
-        <button onClick={() => choose('Publish publicly', () => { void handlePublish(); })} className="px-4 py-2 text-xs font-medium border border-border text-text-sub rounded-lg hover:bg-panel-raised transition-colors">Publish publicly</button>
-      </div>
-    );
-    if (step === 'public-saved') return (
-      <div className="flex flex-wrap gap-2 pt-2">
-        <button onClick={() => choose('Test Worker', handleLooksRight)} className="px-4 py-2 text-xs font-medium bg-primary text-white rounded-lg hover:bg-primary-hover transition-colors">Test Worker</button>
-        <button onClick={() => choose('Continue editing', handleContinueEditing)} className="px-4 py-2 text-xs font-medium border border-border text-text-sub rounded-lg hover:bg-panel-raised transition-colors">Continue editing</button>
-        <button onClick={openWorker} className="px-4 py-2 text-xs font-medium border border-border text-text-sub rounded-lg hover:bg-panel-raised transition-colors">Open in Workers</button>
-      </div>
-    );
+    // No test/install/publish action in assistant replies: conversation remains
+    // open-ended. Consequential actions live behind Review & test.
     return null;
   }
 
+  function openReleaseReview() {
+    setShowReleasePanel(true);
+    setMobileTab('draft');
+  }
+
+  function confirmPrivateInstall() {
+    if (isStreaming || !sessionReady) return;
+    if (!window.confirm('Install this saved Worker privately? This is a separate action from editing its draft. It grants no wallet authority.')) return;
+    handleUsePrivately();
+  }
+
+  function confirmPublicPublish() {
+    if (isStreaming || !sessionReady) return;
+    if (!window.confirm('Publish this Worker publicly in Discover? Review its private expertise and source rights first. Publishing does not grant wallet authority.')) return;
+    void handlePublish();
+  }
+
+  const reviewActionsAvailable = Boolean(savedAssetId && sessionReady && !isStreaming && step !== 'testing');
+  const canOpenWorker = Boolean(savedAssetId && state.workers.some((worker) => worker.id === savedAssetId));
+
   const ChatPanel = (
     <div className="flex flex-col h-full">
-      <div className="px-5 py-4 border-b border-border shrink-0 flex items-center justify-between">
-        <div>
-          <p className="text-sm font-semibold text-text">Agent Builder</p>
-          <p className="text-xs text-text-muted">One conversation · describe, teach, adapt or refine anytime</p>
+      <div className="px-5 md:px-7 py-4 border-b border-border-dim shrink-0 flex items-center justify-between gap-3 bg-bg/95">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold tracking-[0.08em] uppercase text-primary mb-0.5">AgentPlace Studio</p>
+          <p className="text-base font-semibold text-text truncate">{draft.name && draft.name !== 'Untitled Creator Worker' ? draft.name : 'Create a Worker'}</p>
+          <p className="text-xs text-text-muted hidden sm:block">One conversation · shape, teach, refine</p>
           <p className={`text-[11px] mt-0.5 ${saveStatus==='error'?'text-danger':'text-text-dim'}`} aria-live="polite">
             {input.trim() ? 'Unsent input — not saved yet' : saveStatus==='error' ? 'Could not save conversation — retry' : saveStatus==='saving' ? 'Saving conversation…' : saveStatus==='saved' ? 'Conversation saved' : savedAssetId ? 'Draft not yet synchronized' : 'A private draft is created only when you send your first message'}
           </p>
         </div>
-        {saveStatus==='error' && savedAssetId && <button type="button" onClick={retrySavingSession} className="text-xs text-danger border border-danger/30 rounded px-2 py-1">Retry save</button>}
-        <button onClick={closeSurface} className="text-text-muted hover:text-text p-1 rounded transition-colors" aria-label="Close Builder">
+        <div className="flex items-center gap-2 shrink-0">
+          {saveStatus==='error' && savedAssetId && <button type="button" onClick={retrySavingSession} className="text-xs text-danger border border-danger/30 rounded-lg px-2 py-1.5">Retry save</button>}
+          <button type="button" disabled={!reviewActionsAvailable} onClick={openReleaseReview} className="rounded-xl bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-40">Review & test</button>
+          <button onClick={closeSurface} className="text-text-muted hover:text-text p-2 rounded-lg transition-colors" aria-label="Close Builder">
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
-        </button>
+          </button>
+        </div>
       </div>
 
-      <div ref={messageScrollRef} data-workspace-scroll className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-3">
-        {!sessionReady && <div className="py-8 text-center"><p className="text-sm text-text-muted">Restoring Builder conversation…</p></div>}
+      <div ref={messageScrollRef} data-workspace-scroll className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-7 py-6 space-y-5">
+        {!sessionReady && <div className="py-8 text-center space-y-3" role="status" aria-live="polite">
+          <p className="text-sm text-text-sub">{restoreIssue ?? 'Restoring your Worker and conversation…'}</p>
+          {restoreIssue && <button type="button" className="text-xs text-primary underline underline-offset-2" onClick={() => dispatch({type: 'SET_CREATOR_SURFACE', surface: 'creator-home'})}>Open My creations</button>}
+        </div>}
         {sessionReady && step === 'idle' && messages.length === 0 && !savedAssetId && (
           <div className="max-w-2xl mx-auto w-full space-y-4">
-            <div className="rounded-2xl bg-panel-raised border border-border px-4 py-4 text-text-sub text-sm leading-relaxed">
-              <p className="text-base font-semibold text-text mb-1">What would you like your Worker to do?</p>
+            <div className="rounded-3xl bg-gradient-to-br from-primary/[0.14] via-panel-raised to-panel border border-primary/15 px-6 py-8 text-text-sub text-sm leading-[1.8]">
+              <div className="inline-flex items-center rounded-full border border-primary/25 px-3 py-1 text-[11px] font-medium text-primary mb-5">Your creation space</div>
+              <p className="text-xl font-semibold tracking-tight text-text mb-2">What would you like your Worker to do?</p>
               Tell me naturally. You can start with one sentence, use a template, paste a detailed brief, or teach your method over time. All of it belongs to the same private Builder conversation.
             </div>
             <div className="flex flex-wrap gap-2">
@@ -815,14 +822,23 @@ You can keep editing or testing this Worker from Agent Builder.`);
               {message.role === 'user' ? (
                 <CreatorUserMessage content={message.content} />
               ) : (
-                <div className="rounded-xl px-4 py-3 text-sm leading-relaxed bg-panel-raised border border-border text-text-sub rounded-bl-sm">
-                  <ResearchMarkdown text={message.content} />
+                <div className="flex gap-3 items-start">
+                  <div className="shrink-0 w-8 h-8 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-[10px] font-bold text-primary" aria-hidden="true">AP</div>
+                  <div className="min-w-0 rounded-2xl px-4 py-3 text-sm leading-[1.8] bg-panel-raised/60 border border-border-dim text-text-sub rounded-tl-md">
+                    <ResearchMarkdown text={message.content} />
+                  </div>
                 </div>
               )}
               {message.role === 'builder' && actionButtonsFor(message.id)}
             </div>
           </div>
         ))}
+        {isStreaming && <div role="status" aria-live="polite" aria-label="Agent Builder is working" className="flex items-center gap-3 max-w-xl">
+          <div className="shrink-0 w-8 h-8 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-[10px] font-bold text-primary">AP</div>
+          <div className="flex items-center gap-2 rounded-2xl border border-border-dim bg-panel-raised/65 px-4 py-3 text-sm text-text-sub">
+            <span className="h-2 w-2 rounded-full bg-primary animate-pulse" aria-hidden="true" />Agent Builder is working…
+          </div>
+        </div>}
         {showTemplateLibrary && (
           <div className="max-w-2xl w-full mx-auto border border-border rounded-xl bg-panel p-3" role="group" aria-label="Editable Worker templates">
             <p className="text-xs font-semibold text-text mb-1">Choose an editable starting point</p>
@@ -840,7 +856,7 @@ You can keep editing or testing this Worker from Agent Builder.`);
       </div>
 
       {sessionReady && (
-        <div className="px-5 py-3 border-t border-border shrink-0">
+        <div className="px-4 sm:px-7 py-4 border-t border-border-dim shrink-0 bg-bg/95">
           {(messages.length > 0 || savedAssetId) && (
             <div className="flex flex-wrap gap-2 mb-2" aria-label="Builder conversation shortcuts">
               <button type="button" onClick={() => setShowTemplateLibrary((value)=>!value)} className="px-2 py-1 text-xs border border-border-dim rounded-lg hover:bg-panel-raised" aria-expanded={showTemplateLibrary}>Browse templates</button>
@@ -855,14 +871,14 @@ You can keep editing or testing this Worker from Agent Builder.`);
               rows={2}
               aria-label="Worker Builder instructions"
               aria-describedby="creator-builder-input-limit"
-              className="flex-1 min-w-0 max-h-48 resize-y bg-panel-raised border border-border rounded-lg px-3 py-2 text-sm text-text placeholder:text-text-dim focus:outline-none focus:border-primary/50 disabled:opacity-50"
+              className="flex-1 min-w-0 max-h-48 resize-y bg-panel-raised border border-border rounded-2xl px-4 py-3 text-sm leading-relaxed text-text placeholder:text-text-muted focus:outline-none focus:border-primary/60 disabled:opacity-50"
               placeholder={savedAssetId ? 'Describe, teach a rule, adapt a template, or change the draft…' : 'Describe the Worker you want to create…'}
               value={input}
               disabled={!sessionReady || step === 'testing'}
               onChange={(event) => { setInput(event.target.value); setComposerNotice(''); }}
               onKeyDown={(event) => { if(event.key === 'Enter' && !event.shiftKey){ event.preventDefault(); handleSend(); } }}
             />
-            <button onClick={handleSend} disabled={!canSend} className="px-3 py-2 bg-primary text-white rounded-lg hover:bg-primary-hover disabled:opacity-40 transition-colors">
+            <button type="button" aria-label="Send Builder instruction" onClick={handleSend} disabled={!canSend} className="self-end h-11 w-11 flex items-center justify-center bg-primary text-white rounded-xl hover:bg-primary-hover disabled:opacity-40 transition-colors">
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
             </button>
           </div>
@@ -879,7 +895,31 @@ You can keep editing or testing this Worker from Agent Builder.`);
     </div>
   );
 
-  const DraftPanelContent = <LiveDraftPanel draft={draft} step={step} testJobId={testJobId} />;
+  const DraftPanelContent = (
+    <div className="h-full min-h-0 flex flex-col">
+      <div className="shrink-0 px-5 py-4 border-b border-border-dim flex items-center justify-between gap-3 bg-panel">
+        <div>
+          <p className="text-[11px] font-medium text-text-muted">WORKER OVERVIEW</p>
+          <p className="text-sm font-semibold text-text">Your draft, always in view</p>
+        </div>
+        <button type="button" disabled={!reviewActionsAvailable} onClick={() => setShowReleasePanel((value) => !value)} aria-expanded={showReleasePanel} className="rounded-xl border border-border px-3 py-2 text-xs font-medium text-text-sub hover:bg-panel-raised disabled:opacity-40">{showReleasePanel ? 'Close review' : 'Review & test'}</button>
+      </div>
+      {showReleasePanel && <div className="shrink-0 bg-panel-raised/75 border-b border-border px-5 py-5 space-y-3" role="region" aria-label="Worker review and next actions">
+        <h3 className="text-sm font-semibold text-text">Review your Worker</h3>
+        <p className="text-xs leading-relaxed text-text-sub">Check the draft and its restrictions before running a real sandbox test. A test does not prove readiness or grant authority.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={!reviewActionsAvailable} onClick={handleLooksRight} className="rounded-xl bg-primary text-white px-3 py-2 text-xs font-semibold disabled:opacity-40">Run sandbox test</button>
+          <button type="button" disabled={!reviewActionsAvailable} onClick={confirmPrivateInstall} className="rounded-xl border border-border bg-panel px-3 py-2 text-xs font-medium text-text disabled:opacity-40">Use privately</button>
+          {step === 'private-saved' && <button type="button" disabled={!reviewActionsAvailable} onClick={confirmPublicPublish} className="rounded-xl border border-border bg-panel px-3 py-2 text-xs font-medium text-text disabled:opacity-40">Publish publicly</button>}
+          {canOpenWorker && <button type="button" onClick={giveCreatedWorkerWork} className="rounded-xl border border-border px-3 py-2 text-xs font-medium text-text-sub">Give work →</button>}
+          {canOpenWorker && <button type="button" onClick={openWorker} className="rounded-xl border border-border px-3 py-2 text-xs text-text-sub">Open in Workers</button>}
+          {testJobId && <button type="button" onClick={() => dispatch({type: 'SET_ACTIVE_JOB', id:testJobId})} className="rounded-xl border border-border px-3 py-2 text-xs text-text-sub">Open test Job</button>}
+        </div>
+        <p className="text-[11px] leading-relaxed text-text-muted">Testing, private installation and publication are separate explicit actions. Existing financial safety gates remain in force.</p>
+      </div>}
+      <div className="flex-1 min-h-0"><LiveDraftPanel draft={draft} step={step} testJobId={testJobId}/></div>
+    </div>
+  );
 
   return (
     <div className="h-full min-h-0 flex flex-col bg-bg overflow-hidden">
@@ -891,7 +931,7 @@ You can keep editing or testing this Worker from Agent Builder.`);
         ))}
       </div>
       <div className="flex-1 overflow-hidden flex">
-        <div className={`${mobileTab === 'chat' ? 'flex' : 'hidden'} md:flex flex-col md:w-[55%] border-r border-border`}>{ChatPanel}</div>
+        <div className={`${mobileTab === 'chat' ? 'flex' : 'hidden'} md:flex flex-col min-w-0 md:w-[60%] border-r border-border`}>{ChatPanel}</div>
         <div className={`${mobileTab === 'draft' ? 'flex' : 'hidden'} md:flex flex-col md:flex-1 bg-panel`}>{DraftPanelContent}</div>
       </div>
     </div>

@@ -53,6 +53,8 @@ export interface CreatorAssetRecord {
   type: DiscoverAssetType;
   visibility: CreatorPublicationStatus;
   name: string;
+  /** Unreleased Builder session title; never replaces the canonical Worker version. */
+  draftDisplayName?: string;
   version: string;
   versionId?: string;
   versionHistory?: Array<{ versionId: string; version: string; releasedAt: string }>;
@@ -233,9 +235,11 @@ export async function createCapabilityImport(ownerUserId:string,input:Capability
 
 export async function listCreatorAssets(ownerUserId:string):Promise<CreatorAssetRecord[]>{
   const workers=await getDatabasePool().query<any>(`SELECT d.id,d.name,d.tagline,d.responsibility,d.category,d.publication_status,d.created_at,d.updated_at,v.id AS version_id,v.version,v.instructions,v.capability_requirements,c.*,
-    l.source_type,l.source_id,l.source_version_id,l.source_name,l.source_creator
+    l.source_type,l.source_id,l.source_version_id,l.source_name,l.source_creator,
+    s.draft_snapshot->>'name' AS builder_draft_name
     FROM worker_definition d JOIN LATERAL(SELECT * FROM worker_version WHERE worker_definition_id=d.id AND retired_at IS NULL ORDER BY released_at DESC,id DESC LIMIT 1)v ON true
     JOIN job_contract c ON c.worker_version_id=v.id LEFT JOIN creator_lineage l ON l.child_type='worker' AND l.child_id=d.id
+    LEFT JOIN creator_builder_session s ON s.worker_definition_id=d.id AND s.owner_user_id=d.creator_user_id
     WHERE d.creator_user_id=$1 ORDER BY d.updated_at DESC`,[ownerUserId]);
   const versionRows=await getDatabasePool().query<{worker_definition_id:string;version_id:string;version:string;released_at:Date}>(`SELECT v.worker_definition_id,v.id AS version_id,v.version,v.released_at
     FROM worker_version v JOIN worker_definition d ON d.id=v.worker_definition_id
@@ -247,7 +251,7 @@ export async function listCreatorAssets(ownerUserId:string):Promise<CreatorAsset
     versionHistoryByWorker.set(versionRow.worker_definition_id,history);
   }
   const workerAssets=workers.rows.map((row:any):CreatorAssetRecord=>{const instructions=record(row.instructions); const lineage=row.source_id?{sourceType:row.source_type,sourceId:row.source_id,sourceVersionId:row.source_version_id??undefined,sourceName:row.source_name,sourceCreator:row.source_creator}:undefined; return {
-    id:row.id,type:'worker',visibility:row.publication_status,name:row.name,version:row.version,versionId:row.version_id,versionHistory:versionHistoryByWorker.get(row.id)??[],createdAt:row.created_at.toISOString(),updatedAt:row.updated_at.toISOString(),
+    id:row.id,type:'worker',visibility:row.publication_status,name:row.name,...(row.publication_status==='draft'&&typeof row.builder_draft_name==='string'&&row.builder_draft_name.trim()&&row.builder_draft_name!=='Untitled Creator Worker'?{draftDisplayName:row.builder_draft_name}:{}),version:row.version,versionId:row.version_id,versionHistory:versionHistoryByWorker.get(row.id)??[],createdAt:row.created_at.toISOString(),updatedAt:row.updated_at.toISOString(),
     worker:{name:row.name,tagline:row.tagline,responsibility:row.responsibility,category:row.category,mission:row.mission,responsibilities:strings(row.responsibilities),antiJobs:strings(row.anti_jobs),expectedOutputs:strings(row.expected_outputs),successConditions:strings(row.success_conditions),method:strings(instructions.method),capabilityRequirements:strings(row.capability_requirements),networks:strings(instructions.networks),authorityDefault:row.default_approval_boundary,collaborators:Array.isArray(instructions.collaborators)?instructions.collaborators as NonNullable<CreatorWorkerDraft['collaborators']>:[],...(lineage?{lineage}:{})},...(lineage?{lineage}:{})};});
   const workflows=await getDatabasePool().query<any>(`SELECT d.*,v.id AS version_id,v.version,v.inputs,v.steps,v.conditions,v.outputs,v.required_capabilities,v.safety_boundaries,v.compatible_workers FROM workflow_definition d JOIN LATERAL(SELECT * FROM workflow_version WHERE workflow_definition_id=d.id AND retired_at IS NULL ORDER BY released_at DESC LIMIT 1)v ON true WHERE d.creator_user_id=$1 ORDER BY d.updated_at DESC`,[ownerUserId]);
   const workflowAssets=workflows.rows.map((row:any):CreatorAssetRecord=>({id:row.id,type:'workflow',visibility:row.publication_status,name:row.name,version:row.version,versionId:row.version_id,createdAt:row.created_at.toISOString(),updatedAt:row.updated_at.toISOString(),workflow:{name:row.name,purpose:row.purpose,inputs:strings(row.inputs),steps:strings(row.steps),conditions:strings(row.conditions),outputs:strings(row.outputs),requiredCapabilities:strings(row.required_capabilities),safetyBoundaries:strings(row.safety_boundaries),compatibleWorkers:strings(row.compatible_workers)}}));

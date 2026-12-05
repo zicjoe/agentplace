@@ -1,3 +1,4 @@
+import type { WorkerDraftData } from '../state/types';
 import { workerCreationBrief, type WorkerCreationStarter } from './workerCreationStart.ts';
 
 /**
@@ -40,4 +41,25 @@ export function builderInputProblem(text: string, hasExistingWorker: boolean, li
   if (text.length > limit) return `This message is above the current ${limit.toLocaleString()}-character limit. Your complete text is still in the editor. Nothing was cut or submitted.`;
   if (!hasExistingWorker && text.trim().length < 12) return 'Describe what you want your Worker to do in at least one short sentence.';
   return null;
+}
+
+/** Describe the validated config delta deterministically. The model reply is not
+ * authoritative evidence that an edit was applied; the returned draft is. */
+export function builderDraftChangeSections(before: WorkerDraftData, after: WorkerDraftData): string[] {
+  const fields: Array<[keyof WorkerDraftData, string]> = [
+    ['name', 'Name'],
+    ['jobContract', 'Mission'],
+    ['responsibilities', 'Responsibilities'],
+    ['antiJobs', 'Safety restrictions'],
+    ['method', 'Method / Expertise'],
+    ['capabilities', 'Capabilities requested'],
+    ['collaborators', 'Collaborators'],
+    ['networks', 'Networks'],
+    ['routineTemplates', 'Routine templates'],
+    ['authorityDefault', 'Authority default'],
+    ['serviceBudget', 'Service budget'],
+    ['testCases', 'Test scenarios'],
+    ['pricing', 'Pricing'],
+  ];
+  return fields.filter(([key]) => JSON.stringify(before[key]) !== JSON.stringify(after[key])).map(([, label]) => label);
 }

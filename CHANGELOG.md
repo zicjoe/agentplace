@@ -1,3 +1,11 @@
+## v0.17.0 — Milestone 17 Stage 2A.1 (Premium Conversational Builder review candidate)
+
+- Saved Worker Builder sessions now receive owner-scoped deep links on initial creation, with refresh restoration after Creator asset hydration.
+- Conversation-first premium layout adds real pending feedback and moves tests/private installation/publication into a separate review panel.
+- Worker draft displays validated deterministic change sections, and My Creations reflects in-progress Worker draft names without modifying canonical released versions.
+- Explicit private-install and publish confirmations remain under trusted backend safety gates.
+- No database migration, Scheduler modifications, or mainnet financial-authority expansion.
+
 ## Milestone 17 Stage 2A — Unified Conversational Builder (review candidate)
 
 - Builder opens as a conversation; detailed kickoff form is optional and existing drafts remain durable.
