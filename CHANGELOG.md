@@ -1,3 +1,12 @@
+## v0.17.0 — M17 Stage 2B: Persistent Structured Expertise (review candidate)
+
+- Represent private Worker methodology as typed decision rules, exceptions, examples and evidence requirements within the same durable conversational Builder draft.
+- Backfill existing Method / Expertise lines non-destructively when teaching; preserve stable entry identifiers, edits and per-entry revision numbers.
+- Merge methodology additions without silently replacing accepted rules; reject oversized lists and ambiguous edits rather than truncating them.
+- Show grouped expertise and owner-scoped immutable draft history, and protect saves/interpretations against stale concurrent edits.
+- Carry typed expertise into explicitly released Worker versions while keeping financial authority, Routine activation and publication independent.
+- This stage does **not** prove that saved expertise is executed by the Worker runtime or numerically enforced, and does not add document ingestion, a DB migration or Scheduler changes.
+
 ## v0.17.0 — M17 Stage 2A.1 UX Refinement: One Contextual Working Indicator
 
 - Keep one live, truthful request-status message in the Agent Builder conversation; remove redundant full-size composer status and header working badge.

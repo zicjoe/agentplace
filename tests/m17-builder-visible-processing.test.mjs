@@ -43,7 +43,7 @@ test('Creating, saving and interpreting each update visible status from the real
   assert.match(fn, /setIsStreaming\(true\)/);
   assert.match(fn, /setProcessingPhase\(savedAssetId \? 'saving-instruction' : 'creating-draft'\)/);
   assert.match(fn, /await ensureSavedWorker\(baseDraft\)/);
-  assert.match(fn, /setProcessingPhase\('saving-instruction'\);\s*await saveCreatorBuilderSession/);
+  assert.match(fn, /setProcessingPhase\('saving-instruction'\);[\s\S]{0,220}await saveCreatorBuilderSession/);
   assert.match(fn, /setProcessingPhase\('interpreting'\);\s*const result:CreatorBuilderTurnResult=await interpretCreatorBuilderTurn/);
   assert.match(fn, /finally \{\s*pendingTurnRef\.current = false;\s*setIsStreaming\(false\);\s*setProcessingPhase\(null\)/);
   assert.match(fn, /Your existing draft was not changed/);

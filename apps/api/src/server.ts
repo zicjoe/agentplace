@@ -32,6 +32,7 @@ import {
   createNewWorkflowVersion,
   forkWorker,
   getCreatorBuilderSession,
+  listCreatorExpertiseHistory,
   getCreatorWorkflowBuilderSession,
   listCreatorAssets,
   listDiscoverSupply,
@@ -242,6 +243,7 @@ function requiredString(value: unknown, code: string, max = 4000): string {
 const CREATOR_BUILDER_OPERATION_TYPES = [
   'SET_NAME','SET_MISSION','SET_RESPONSIBILITIES','ADD_RESPONSIBILITY','REMOVE_RESPONSIBILITY',
   'SET_ANTI_JOBS','ADD_ANTI_JOB','REMOVE_ANTI_JOB','SET_METHOD_RULES','ADD_METHOD_RULE','REMOVE_METHOD_RULE',
+  'ADD_EXPERTISE_ENTRY','UPDATE_EXPERTISE_ENTRY','REMOVE_EXPERTISE_ENTRY',
   'SET_CAPABILITY_REQUIREMENTS','ADD_CAPABILITY_REQUIREMENT','REMOVE_CAPABILITY_REQUIREMENT','SET_NETWORKS','ADD_NETWORK','REMOVE_NETWORK',
   'ADD_COLLABORATOR','REMOVE_COLLABORATOR',
 ] as const;
@@ -261,10 +263,12 @@ const creatorBuilderTurnSchema: Record<string,unknown> = {
         target:{type:'string',maxLength:1000},
         workerId:{type:'string',maxLength:160},
         workerName:{type:'string',maxLength:160},
+        expertiseKind:{type:'string',enum:['rule','exception','example','evidence']},
+        entryId:{type:'string',maxLength:120},
         roleBased:{type:'boolean'},
         required:{type:'boolean'},
       },
-      required:['type','value','values','target','workerId','workerName','roleBased','required'],
+      required:['type','value','values','target','workerId','workerName','expertiseKind','entryId','roleBased','required'],
     }},
     testScenario:{type:'string',maxLength:4000},
     testExpected:{type:'string',maxLength:2000},
@@ -277,7 +281,9 @@ function parseCreatorBuilderOperation(value: unknown): CreatorBuilderOperation {
   if(typeof row.type!=='string'||!CREATOR_BUILDER_OPERATION_TYPES.includes(row.type as typeof CREATOR_BUILDER_OPERATION_TYPES[number]))throw new Error('INVALID_CREATOR_BUILDER_OPERATION');
   if(typeof row.value!=='string'||typeof row.target!=='string'||typeof row.workerId!=='string'||typeof row.workerName!=='string'||typeof row.roleBased!=='boolean'||typeof row.required!=='boolean')throw new Error('INVALID_CREATOR_BUILDER_OPERATION');
   if(!Array.isArray(row.values)||!row.values.every((item)=>typeof item==='string'))throw new Error('INVALID_CREATOR_BUILDER_OPERATION');
-  return {type:row.type as CreatorBuilderOperation['type'],value:row.value,values:row.values as string[],target:row.target,workerId:row.workerId,workerName:row.workerName,roleBased:row.roleBased,required:row.required};
+  return {type:row.type as CreatorBuilderOperation['type'],value:row.value,values:row.values as string[],target:row.target,workerId:row.workerId,workerName:row.workerName,
+    expertiseKind:['rule','exception','example','evidence'].includes(String(row.expertiseKind))?row.expertiseKind as NonNullable<CreatorBuilderOperation['expertiseKind']>:'rule',
+    entryId:typeof row.entryId==='string'?row.entryId:'',roleBased:row.roleBased,required:row.required};
 }
 
 function parseCreatorBuilderProposal(value: unknown): CreatorBuilderTurnProposal {
@@ -391,7 +397,7 @@ TRUST BOUNDARY
 CONVERSATION RULES
 - DISCUSS: questions/explanations that should not change the draft. operations must be empty.
 - MODIFY_DRAFT: ordinary edits. Put changes in the correct structured field; Method / Expertise is NOT a catch-all.
-- TEACH: creator-authored decision process, evidence preferences, heuristics, exceptions, or judgment rules. Prefer ADD_METHOD_RULE/SET_METHOD_RULES unless the creator clearly describes a responsibility or anti-job.
+- TEACH: creator-authored decision process, evidence preferences, heuristics, exceptions, or judgment rules. Prefer typed ADD_EXPERTISE_ENTRY operations unless the creator clearly describes a responsibility or anti-job.
 - TEST: direct request to test/evaluate the current Worker. Put the requested scenario in testScenario. Do not turn the scenario into Method / Expertise.
 - SAVE_PRIVATE: direct request to save/use privately. Questions about saving are DISCUSS.
 - PUBLISH: direct request to publish publicly. Questions about publishing are DISCUSS.
@@ -400,7 +406,7 @@ CONVERSATION RULES
 - In build mode, form a useful name, Job Contract/mission, responsibilities, anti-jobs, and the smallest relevant set of existing read-only capability requirements.
 - A creator may combine multiple edits in one message; emit multiple operations.
 - For rename requests use SET_NAME, even when phrased naturally (for example: "rename this Worker to...", "call it...", "actually name it...").
-- For "do not/never" behavior that limits what the Worker should do, prefer ADD_ANTI_JOB. For evidence/judgment criteria, prefer ADD_METHOD_RULE.
+- For "do not/never" behavior that limits what the Worker should do, prefer ADD_ANTI_JOB. For evidence/judgment criteria, prefer typed ADD_EXPERTISE_ENTRY.
 - For removal requests use the matching REMOVE_* operation with target containing the item to remove.
 - For collaborators, use ADD_COLLABORATOR only with an exact allowed workerId. AgentPlace will impose the authority boundary.
 - Creation entry paths are not workflow locks: a user may alternate ordinary dialogue, long detailed briefs, templates, personal methodology, and changes of direction in the same Worker draft. The mode is a routing hint, not a ban on other kinds of edits.
@@ -409,6 +415,12 @@ CONVERSATION RULES
 - Do not silently replace prior accepted mission, methods, anti-jobs or safety boundaries when adding a new template or expertise. Surface conflicts instead of inventing a resolution.
 - Keep reply concise and conversational. Describe what you understood, not hidden reasoning.
 - For complex teaching, propose concise, distinct method rules (each no more than 1,000 characters). Preserve numeric thresholds, exceptions and evidence requirements accurately. Never pretend omitted rules were saved.
+- Persistent expertise is structured into RULE (decision or methodology), EXCEPTION (when a rule does not apply), EXAMPLE (a concrete case with reasoning), and EVIDENCE (source, recency, confidence and verification requirements).
+- Prefer ADD_EXPERTISE_ENTRY for new teaching, with expertiseKind set accurately and value as the exact concise creator instruction. For modifications use UPDATE_EXPERTISE_ENTRY with entryId set to a stable existing ID. For removals use REMOVE_EXPERTISE_ENTRY with an exact existing entryId; do not guess IDs.
+- For all operations, supply expertiseKind ("rule" if irrelevant) and entryId (empty when irrelevant). Never invent saved rules, sources, runtime enforcement, deterministic scoring or source citations.
+- Existing methodology is additive by default. Do not silently wipe other rules when combining a template or changing one item. Clarify contradictory thresholds rather than overwriting evidence or safety restrictions.
+- Saved structured expertise is instructional content. It is not a deterministic risk engine or evidence verifier, and storing examples does not establish real provider access.
+
 - Do not repeat the full creator brief in SET_MISSION; preserve unrelated fields and prefer targeted method operations for a teach turn.
 
 MODE: ${args.mode}
@@ -1093,6 +1105,13 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, re
     writeJson(res, 200, { session: await getCreatorBuilderSession(identity.appUserId, workerId) });
     return;
   }
+  const creatorExpertiseHistoryMatch = url.pathname.match(/^\/api\/v1\/creator\/workers\/([^/]+)\/expertise-history$/);
+  if (creatorExpertiseHistoryMatch && req.method === 'GET') {
+    const identity = await requireIdentity(req);
+    const workerId=decodeURIComponent(creatorExpertiseHistoryMatch[1]??'');
+    writeJson(res,200,{revisions:await listCreatorExpertiseHistory(identity.appUserId,workerId)});
+    return;
+  }
   if (creatorBuilderSessionMatch && req.method === 'PUT') {
     const identity = await requireIdentity(req);
     const workerId = decodeURIComponent(creatorBuilderSessionMatch[1] ?? '');
@@ -1109,13 +1128,18 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, re
         content: requiredString(row.content, 'INVALID_CREATOR_BUILDER_MESSAGE_CONTENT', 12000),
       };
     });
-    const session = await saveCreatorBuilderSession(identity.appUserId, workerId, {
+    let session;
+    try { session = await saveCreatorBuilderSession(identity.appUserId, workerId, {
       step: requiredString(body.step, 'INVALID_CREATOR_BUILDER_STEP', 80),
       teachMode: body.teachMode === true,
       ...(body.testJobId === undefined || body.testJobId === null ? {} : { testJobId: requiredString(body.testJobId, 'INVALID_CREATOR_BUILDER_TEST_JOB', 160) }),
       draft: body.draft as unknown as CreatorWorkerDraft,
       messages,
-    });
+      ...(Number.isSafeInteger(body.expectedRevisionNo)&&Number(body.expectedRevisionNo)>=0?{expectedRevisionNo:Number(body.expectedRevisionNo)}:{}),
+    }); } catch(error) {
+      if(error instanceof Error&&error.message==='CREATOR_BUILDER_STALE_DRAFT')return writeJson(res,409,{error:'builder_stale_draft',message:'This Worker was updated elsewhere. Your input has not been discarded; reload the latest draft before retrying.',requestId});
+      throw error;
+    }
     writeJson(res, 200, { session });
     return;
   }
@@ -1156,7 +1180,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, re
         }
         try {
           const undone=await undoCreatorBuilderDraft(identity.appUserId,workerId,message);
-          writeJson(res,200,{intent:'UNDO',reply:proposal.reply,draft:undone.draft,appliedOperations:[],rejectedOperations:[],testScenario:'',testExpected:'',model:{label:'AgentPlace Auto',provider:modelRun.provider,model:modelRun.model}});
+          writeJson(res,200,{intent:'UNDO',reply:proposal.reply,draft:undone.draft,activeRevisionNo:undone.activeRevisionNo,appliedOperations:[],rejectedOperations:[],testScenario:'',testExpected:'',model:{label:'AgentPlace Auto',provider:modelRun.provider,model:modelRun.model}});
         } catch(error) {
           if(error instanceof Error&&error.message==='CREATOR_BUILDER_NOTHING_TO_UNDO'){
             writeJson(res,200,{intent:'DISCUSS',reply:'There is no earlier Builder draft change to undo.',draft:beforeDraft,appliedOperations:[],rejectedOperations:[],testScenario:'',testExpected:'',model:{label:'AgentPlace Auto',provider:modelRun.provider,model:modelRun.model}});
@@ -1166,7 +1190,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, re
       }
       const proposedOperations=proposal.intent==='DISCUSS'?[]:proposal.operations;
       const applied=applyCreatorBuilderOperations({draft:beforeDraft,operations:proposedOperations,allowedReadCapabilities:readCapabilities.map((item)=>item.id),allowedWorkers});
-      await recordCreatorBuilderTurn(identity.appUserId,workerId,{
+      const recorded=await recordCreatorBuilderTurn(identity.appUserId,workerId,{
         sourceMessage:message,intent:proposal.intent,provider:modelRun.provider,model:modelRun.model,inputHash:modelRun.inputHash,
         ...(modelRun.usage.inputTokens===undefined?{}:{inputTokens:modelRun.usage.inputTokens}),
         ...(modelRun.usage.outputTokens===undefined?{}:{outputTokens:modelRun.usage.outputTokens}),
@@ -1175,12 +1199,15 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, re
       const rejectionNote=applied.rejectedOperations.length
         ? `\n\nAgentPlace did not apply ${applied.rejectedOperations.length === 1 ? 'one proposed change' : `${applied.rejectedOperations.length} proposed changes`} because it fell outside the current Creator safety boundary.`
         : '';
-      writeJson(res,200,{intent:proposal.intent,reply:`${proposal.reply}${rejectionNote}`,draft:applied.draft,appliedOperations:applied.appliedOperations,rejectedOperations:applied.rejectedOperations.map((item)=>({type:item.operation.type,reason:item.reason})),testScenario:proposal.testScenario,testExpected:proposal.testExpected,model:{label:'AgentPlace Auto',provider:modelRun.provider,model:modelRun.model}});
+      writeJson(res,200,{intent:proposal.intent,reply:`${proposal.reply}${rejectionNote}`,draft:applied.draft,activeRevisionNo:recorded.activeRevisionNo,appliedOperations:applied.appliedOperations,rejectedOperations:applied.rejectedOperations.map((item)=>({type:item.operation.type,reason:item.reason})),testScenario:proposal.testScenario,testExpected:proposal.testExpected,model:{label:'AgentPlace Auto',provider:modelRun.provider,model:modelRun.model}});
     } catch(error) {
+      if(error instanceof Error&&error.message==='CREATOR_BUILDER_STALE_DRAFT'){
+        return writeJson(res,409,{error:'builder_stale_draft',message:'The Worker changed during interpretation. Your instruction was preserved but was not applied. Reopen the latest draft before retrying.',requestId});
+      }
       if(error instanceof ModelGatewayError){
         return writeJson(res,503,{error:error.code,message:'Agent Builder intelligence is temporarily unavailable. Your draft was not changed.',requestId});
       }
-      if(error instanceof Error&&/^(INVALID_CREATOR_BUILDER_|INVALID_CREATOR_LIST|INVALID_WORKER_|INVALID_CREATOR_LIST$)/.test(error.message)){
+      if(error instanceof Error&&/^(INVALID_CREATOR_BUILDER_|INVALID_CREATOR_LIST|INVALID_WORKER_|INVALID_CREATOR_EXPERTISE_|INVALID_CREATOR_LIST$)/.test(error.message)){
         logger.warn('Creator Builder rejected proposed draft edit', { error:error.message, workerId, mode, requestId });
         return writeJson(res,422,{error:'builder_edit_validation',message:'Builder could not apply this complex edit within its structured draft limits. Your draft was not changed. Teach the method in smaller sections, preserving the exact rules.',requestId});
       }

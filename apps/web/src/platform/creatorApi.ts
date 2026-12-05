@@ -6,6 +6,7 @@ import type {
   DiscoverSupplyItem,
   WorkflowDraftData,
   WorkerDraftData,
+  WorkerExpertiseEntry,
 } from '../state/types';
 
 interface ApiDiscoverItem {
@@ -23,7 +24,7 @@ interface ApiCreatorAsset {
 }
 interface ApiWorkerDraft {
   name:string; tagline:string; responsibility:string; category:string; mission:string; responsibilities:string[]; antiJobs:string[]; expectedOutputs:string[];
-  successConditions:string[]; method:string[]; capabilityRequirements:string[]; networks:string[]; authorityDefault:string;
+  successConditions:string[]; method:string[]; expertise?:WorkerExpertiseEntry[]; capabilityRequirements:string[]; networks:string[]; authorityDefault:string;
   collaborators?:Array<{role:string;pinnedWorkerId?:string;roleBased?:boolean;required:boolean;whenUsed:string;contextShared:string;authorityBoundary:string}>;
   lineage?:{sourceType:'worker'|'workflow'|'capability';sourceId:string;sourceVersionId?:string;sourceName:string;sourceCreator:string};
   pricing?:{model:'free'|'monthly'|'one-time'|'per-invocation';amountCents:number;label:string};
@@ -37,6 +38,7 @@ export interface CreatorBuilderSessionSnapshot {
   draft:WorkerDraftData;
   messages:Array<{id:string;role:'user'|'builder';content:string}>;
   updatedAt:Date;
+  activeRevisionNo?:number;
 }
 interface ApiCreatorBuilderSession {
   workerId:string;
@@ -46,6 +48,7 @@ interface ApiCreatorBuilderSession {
   draft:ApiWorkerDraft;
   messages:Array<{id:string;role:'user'|'builder';content:string}>;
   updatedAt:string;
+  activeRevisionNo?:number;
 }
 interface ApiWorkflowDraft { name:string;purpose:string;inputs:string[];steps:string[];conditions:string[];outputs:string[];requiredCapabilities:string[];safetyBoundaries:string[];compatibleWorkers:string[]; }
 export interface CreatorWorkflowBuilderSessionSnapshot {
@@ -76,7 +79,7 @@ function fromDiscover(value:ApiDiscoverItem):DiscoverSupplyItem{
 }
 function creatorVisibility(value:ApiCreatorAsset['visibility']):CreatorAssetVisibility{return value==='published'?'public':value==='retired'?'private':value;}
 function workerDraft(value:ApiWorkerDraft):WorkerDraftData{
-  return {name:value.name,jobContract:value.mission,responsibilities:value.responsibilities,antiJobs:value.antiJobs,method:value.method,collaborators:(value.collaborators??[]).map((item,index)=>({id:`collab-${index}`,role:item.role,...(item.pinnedWorkerId?{pinnedWorkerId:item.pinnedWorkerId}:{ }),roleBased:item.roleBased??false,whenUsed:item.whenUsed,contextShared:item.contextShared,required:item.required,authorityBoundary:item.authorityBoundary})),capabilities:value.capabilityRequirements,routineTemplates:[],authorityDefault:value.authorityDefault,serviceBudget:'Creator Worker service budget is configured separately',testCases:[],testResults:[],networks:value.networks,pricing:{type:'free'},...(value.lineage?{lineageSourceId:value.lineage.sourceId,lineageSourceName:value.lineage.sourceName,lineageSourceCreator:value.lineage.sourceCreator}:{})};
+  return {name:value.name,jobContract:value.mission,responsibilities:value.responsibilities,antiJobs:value.antiJobs,method:value.method,...(value.expertise?{expertise:value.expertise}:{}),collaborators:(value.collaborators??[]).map((item,index)=>({id:`collab-${index}`,role:item.role,...(item.pinnedWorkerId?{pinnedWorkerId:item.pinnedWorkerId}:{ }),roleBased:item.roleBased??false,whenUsed:item.whenUsed,contextShared:item.contextShared,required:item.required,authorityBoundary:item.authorityBoundary})),capabilities:value.capabilityRequirements,routineTemplates:[],authorityDefault:value.authorityDefault,serviceBudget:'Creator Worker service budget is configured separately',testCases:[],testResults:[],networks:value.networks,pricing:{type:'free'},...(value.lineage?{lineageSourceId:value.lineage.sourceId,lineageSourceName:value.lineage.sourceName,lineageSourceCreator:value.lineage.sourceCreator}:{})};
 }
 function fromAsset(value:ApiCreatorAsset):CreatorAsset{
   const out:CreatorAsset={id:value.id,type:value.type,visibility:creatorVisibility(value.visibility),...(value.draftDisplayName?{draftDisplayName:value.draftDisplayName}:{}),version:value.version,...(value.versionHistory?{versionHistory:value.versionHistory.map((item)=>({versionId:item.versionId,version:item.version,releasedAt:new Date(item.releasedAt)}))}:{}),createdAt:new Date(value.createdAt),updatedAt:new Date(value.updatedAt)};
@@ -90,7 +93,7 @@ function fromAsset(value:ApiCreatorAsset):CreatorAsset{
 export async function fetchDiscoverSupply():Promise<DiscoverSupplyItem[]>{const data=await request<{supply:ApiDiscoverItem[]}>('/api/v1/discover');return data.supply.map(fromDiscover);}
 export async function fetchCreatorAssets():Promise<CreatorAsset[]>{const data=await request<{assets:ApiCreatorAsset[]}>('/api/v1/creator/assets');return data.assets.map(fromAsset);}
 
-function toWorkerDraft(draft:WorkerDraftData){return {name:draft.name,tagline:draft.jobContract.slice(0,180)||draft.name,responsibility:draft.jobContract.slice(0,1000),category:'Creator',mission:draft.jobContract,responsibilities:draft.responsibilities,antiJobs:draft.antiJobs,expectedOutputs:['Evidence-backed result'],successConditions:['Output is grounded in available evidence and respects the Job Contract'],method:draft.method,capabilityRequirements:draft.capabilities,networks:draft.networks,authorityDefault:draft.authorityDefault,collaborators:draft.collaborators.map((item)=>({role:item.role,...(item.pinnedWorkerId?{pinnedWorkerId:item.pinnedWorkerId}:{}),roleBased:item.roleBased,required:item.required,whenUsed:item.whenUsed,contextShared:item.contextShared,authorityBoundary:item.authorityBoundary})),...(draft.lineageSourceId?{lineage:{sourceType:'worker' as const,sourceId:draft.lineageSourceId,sourceName:draft.lineageSourceName??'Source Worker',sourceCreator:draft.lineageSourceCreator??'Unknown'}}:{})};}
+function toWorkerDraft(draft:WorkerDraftData){return {name:draft.name,tagline:draft.jobContract.slice(0,180)||draft.name,responsibility:draft.jobContract.slice(0,1000),category:'Creator',mission:draft.jobContract,responsibilities:draft.responsibilities,antiJobs:draft.antiJobs,expectedOutputs:['Evidence-backed result'],successConditions:['Output is grounded in available evidence and respects the Job Contract'],method:draft.method,...(draft.expertise?{expertise:draft.expertise}:{}),capabilityRequirements:draft.capabilities,networks:draft.networks,authorityDefault:draft.authorityDefault,collaborators:draft.collaborators.map((item)=>({role:item.role,...(item.pinnedWorkerId?{pinnedWorkerId:item.pinnedWorkerId}:{}),roleBased:item.roleBased,required:item.required,whenUsed:item.whenUsed,contextShared:item.contextShared,authorityBoundary:item.authorityBoundary})),...(draft.lineageSourceId?{lineage:{sourceType:'worker' as const,sourceId:draft.lineageSourceId,sourceName:draft.lineageSourceName??'Source Worker',sourceCreator:draft.lineageSourceCreator??'Unknown'}}:{})};}
 export async function createCreatorWorker(draft:WorkerDraftData):Promise<CreatorAsset>{const data=await request<{asset:ApiCreatorAsset}>('/api/v1/creator/workers',{method:'POST',body:JSON.stringify({draft:toWorkerDraft(draft)})});return fromAsset(data.asset);}
 export async function createCreatorWorkflow(draft:WorkflowDraftData):Promise<CreatorAsset>{const data=await request<{asset:ApiCreatorAsset}>('/api/v1/creator/workflows',{method:'POST',body:JSON.stringify({draft:{name:draft.name,purpose:draft.purpose,inputs:draft.inputs,steps:draft.steps,conditions:draft.conditions,outputs:draft.outputs,requiredCapabilities:draft.requiredCapabilities,safetyBoundaries:draft.safetyBoundaries,compatibleWorkers:draft.compatibleWorkers}})});return fromAsset(data.asset);}
 
@@ -150,22 +153,36 @@ export interface CreatorBuilderTurnResult {
   testScenario:string;
   testExpected:string;
   model:{label:string;provider:string;model:string};
+  activeRevisionNo?:number;
 }
 
 export async function interpretCreatorBuilderTurn(workerId:string,input:{message:string;mode:'build'|'edit'|'teach';draft:WorkerDraftData;messages:Array<{role:'user'|'builder';content:string}>}):Promise<CreatorBuilderTurnResult>{
   if(!input.message.trim())throw new Error('Enter an instruction before continuing.');
   if(input.message.length>CREATOR_BUILDER_MESSAGE_LIMIT)throw new Error('Teaching instructions exceed 8,000 characters. Split them into smaller turns; no draft changes were made.');
-  const data=await request<{intent:CreatorBuilderIntent;reply:string;draft:ApiWorkerDraft;appliedOperations:Array<{type:string}>;rejectedOperations:Array<{type:string;reason:string}>;testScenario:string;testExpected:string;model:{label:string;provider:string;model:string}}>(`/api/v1/creator/workers/${encodeURIComponent(workerId)}/builder-turn`,{method:'POST',body:JSON.stringify({message:input.message,mode:input.mode,draft:toWorkerDraft(input.draft),messages:input.messages.slice(-12)})});
-  return {intent:data.intent,reply:data.reply,draft:workerDraft(data.draft),appliedOperations:data.appliedOperations,rejectedOperations:data.rejectedOperations,testScenario:data.testScenario,testExpected:data.testExpected,model:data.model};
+  const data=await request<{intent:CreatorBuilderIntent;reply:string;draft:ApiWorkerDraft;activeRevisionNo?:number;appliedOperations:Array<{type:string}>;rejectedOperations:Array<{type:string;reason:string}>;testScenario:string;testExpected:string;model:{label:string;provider:string;model:string}}>(`/api/v1/creator/workers/${encodeURIComponent(workerId)}/builder-turn`,{method:'POST',body:JSON.stringify({message:input.message,mode:input.mode,draft:toWorkerDraft(input.draft),messages:input.messages.slice(-12)})});
+  return {intent:data.intent,reply:data.reply,draft:workerDraft(data.draft),appliedOperations:data.appliedOperations,rejectedOperations:data.rejectedOperations,testScenario:data.testScenario,testExpected:data.testExpected,model:data.model,...(data.activeRevisionNo===undefined?{}:{activeRevisionNo:data.activeRevisionNo})};
 }
 
 export async function fetchCreatorBuilderSession(workerId:string):Promise<CreatorBuilderSessionSnapshot|null>{
   const data=await request<{session:ApiCreatorBuilderSession|null}>(`/api/v1/creator/workers/${encodeURIComponent(workerId)}/builder-session`);
   if(!data.session)return null;
-  return {workerId:data.session.workerId,step:data.session.step,teachMode:data.session.teachMode,...(data.session.testJobId?{testJobId:data.session.testJobId}:{}),draft:workerDraft(data.session.draft),messages:data.session.messages,updatedAt:new Date(data.session.updatedAt)};
+  return {workerId:data.session.workerId,step:data.session.step,teachMode:data.session.teachMode,...(data.session.testJobId?{testJobId:data.session.testJobId}:{}),draft:workerDraft(data.session.draft),messages:data.session.messages,updatedAt:new Date(data.session.updatedAt),...(data.session.activeRevisionNo===undefined?{}:{activeRevisionNo:data.session.activeRevisionNo})};
 }
 
-export async function saveCreatorBuilderSession(workerId:string,snapshot:{step:string;teachMode:boolean;testJobId?:string;draft:WorkerDraftData;messages:Array<{id:string;role:'user'|'builder';content:string}>}):Promise<CreatorBuilderSessionSnapshot>{
-  const data=await request<{session:ApiCreatorBuilderSession}>(`/api/v1/creator/workers/${encodeURIComponent(workerId)}/builder-session`,{method:'PUT',body:JSON.stringify({step:snapshot.step,teachMode:snapshot.teachMode,...(snapshot.testJobId?{testJobId:snapshot.testJobId}:{}),draft:toWorkerDraft(snapshot.draft),messages:snapshot.messages})});
-  return {workerId:data.session.workerId,step:data.session.step,teachMode:data.session.teachMode,...(data.session.testJobId?{testJobId:data.session.testJobId}:{}),draft:workerDraft(data.session.draft),messages:data.session.messages,updatedAt:new Date(data.session.updatedAt)};
+export interface CreatorExpertiseHistory {
+  revisionNo:number;
+  parentRevisionNo:number|null;
+  sourceTurnId?:string;
+  createdAt:string;
+  counts:{rules:number;exceptions:number;examples:number;evidence:number};
+}
+
+export async function fetchCreatorExpertiseHistory(workerId:string):Promise<CreatorExpertiseHistory[]> {
+  const data=await request<{revisions:CreatorExpertiseHistory[]}>(`/api/v1/creator/workers/${encodeURIComponent(workerId)}/expertise-history`);
+  return data.revisions;
+}
+
+export async function saveCreatorBuilderSession(workerId:string,snapshot:{step:string;teachMode:boolean;testJobId?:string;expectedRevisionNo?:number;draft:WorkerDraftData;messages:Array<{id:string;role:'user'|'builder';content:string}>}):Promise<CreatorBuilderSessionSnapshot>{
+  const data=await request<{session:ApiCreatorBuilderSession}>(`/api/v1/creator/workers/${encodeURIComponent(workerId)}/builder-session`,{method:'PUT',body:JSON.stringify({step:snapshot.step,teachMode:snapshot.teachMode,...(snapshot.testJobId?{testJobId:snapshot.testJobId}:{}),draft:toWorkerDraft(snapshot.draft),...(snapshot.expectedRevisionNo===undefined?{}:{expectedRevisionNo:snapshot.expectedRevisionNo}),messages:snapshot.messages})});
+  return {workerId:data.session.workerId,step:data.session.step,teachMode:data.session.teachMode,...(data.session.testJobId?{testJobId:data.session.testJobId}:{}),draft:workerDraft(data.session.draft),messages:data.session.messages,updatedAt:new Date(data.session.updatedAt),...(data.session.activeRevisionNo===undefined?{}:{activeRevisionNo:data.session.activeRevisionNo})};
 }

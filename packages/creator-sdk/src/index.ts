@@ -1,6 +1,61 @@
+import { createHash } from 'node:crypto';
+
 export type CreatorAssetType = 'worker' | 'workflow' | 'capability';
 export type CreatorPublicationStatus = 'draft' | 'tested' | 'private' | 'unlisted' | 'published' | 'retired';
 export type ImportedCapabilityClassification = 'read' | 'prepare' | 'execution-sensitive';
+
+/** Private creator-authored instructions, not deterministic financial policy. */
+export type CreatorExpertiseKind = 'rule' | 'exception' | 'example' | 'evidence';
+export interface CreatorExpertiseEntry {
+  id: string;
+  kind: CreatorExpertiseKind;
+  text: string;
+  /** Where the item first entered this draft. This is not a verified data citation. */
+  source: 'legacy' | 'conversation';
+  revision: number;
+}
+
+export function creatorExpertiseMethodLine(entry: Pick<CreatorExpertiseEntry,'kind'|'text'>): string {
+  const text=entry.text.trim();
+  const prefix=entry.kind==='rule'?'':`[${entry.kind === 'evidence' ? 'Evidence' : entry.kind === 'example' ? 'Example' : 'Exception'}] `;
+  return prefix && !text.toLowerCase().startsWith(prefix.toLowerCase()) ? `${prefix}${text}` : text;
+}
+
+function parseLegacyExpertiseLine(line: string): Pick<CreatorExpertiseEntry,'kind'|'text'> {
+  const match=/^\[(Exception|Example|Evidence)\]\s+/i.exec(line);
+  if(!match)return {kind:'rule',text:line};
+  const kind=match[1]!.toLowerCase() as Exclude<CreatorExpertiseKind,'rule'>;
+  return {kind,text:line.slice(match[0].length)};
+}
+
+function expertiseEntryId(kind: CreatorExpertiseKind, text: string): string {
+  return `ex_${createHash('sha256').update(`${kind}:\0${text.trim().toLowerCase()}`).digest('hex').slice(0,24)}`;
+}
+
+/** Backfill existing Method / Expertise lines without changing their runtime text. */
+export function creatorExpertiseFromMethod(method: string[], prior: CreatorExpertiseEntry[] = []): CreatorExpertiseEntry[] {
+  return method.map((line) => {
+    const existing=prior.find((entry)=>creatorExpertiseMethodLine(entry)===line);
+    if(existing)return existing;
+    const parsed=parseLegacyExpertiseLine(line);
+    return {id:expertiseEntryId(parsed.kind,parsed.text),...parsed,source:'legacy',revision:1};
+  });
+}
+
+export function validateCreatorExpertise(entries: CreatorExpertiseEntry[], method: string[]): CreatorExpertiseEntry[] {
+  if(!Array.isArray(entries)||entries.length>64)throw new Error('INVALID_CREATOR_EXPERTISE_LIMIT');
+  const seen=new Set<string>();
+  for(const entry of entries){
+    if(!entry||typeof entry!=='object'||typeof entry.text!=='string'||typeof entry.id!=='string'||!/^ex_[a-f0-9]{24}$/.test(entry.id))throw new Error('INVALID_CREATOR_EXPERTISE_ENTRY');
+    if(!['rule','exception','example','evidence'].includes(entry.kind)||!['legacy','conversation'].includes(entry.source))throw new Error('INVALID_CREATOR_EXPERTISE_ENTRY');
+    if(!Number.isSafeInteger(entry.revision)||entry.revision<1||entry.revision>10000)throw new Error('INVALID_CREATOR_EXPERTISE_REVISION');
+    if(entry.text!==entry.text.trim()||!entry.text||creatorExpertiseMethodLine(entry).length>1000)throw new Error('INVALID_CREATOR_EXPERTISE_TEXT');
+    if(seen.has(entry.id)||!method.includes(creatorExpertiseMethodLine(entry)))throw new Error('INVALID_CREATOR_EXPERTISE_MISMATCH');
+    seen.add(entry.id);
+  }
+  if(entries.length!==method.length)throw new Error('INVALID_CREATOR_EXPERTISE_MISMATCH');
+  return entries;
+}
 
 export interface CreatorWorkerDraft {
   name: string;
@@ -13,6 +68,7 @@ export interface CreatorWorkerDraft {
   expectedOutputs: string[];
   successConditions: string[];
   method: string[];
+  expertise?: CreatorExpertiseEntry[];
   capabilityRequirements: string[];
   networks: string[];
   authorityDefault: string;
@@ -88,6 +144,7 @@ export function validateCreatorWorkerDraft(input: CreatorWorkerDraft): CreatorWo
     expectedOutputs: compactStrings(input.expectedOutputs),
     successConditions: compactStrings(input.successConditions),
     method: compactStrings(input.method),
+    ...(input.expertise===undefined?{}:{expertise:validateCreatorExpertise(input.expertise,input.method)}),
     capabilityRequirements: compactStrings(input.capabilityRequirements),
     networks: compactStrings(input.networks, 32),
     authorityDefault: authority,
@@ -207,6 +264,9 @@ export type CreatorBuilderOperationType =
   | 'SET_METHOD_RULES'
   | 'ADD_METHOD_RULE'
   | 'REMOVE_METHOD_RULE'
+  | 'ADD_EXPERTISE_ENTRY'
+  | 'UPDATE_EXPERTISE_ENTRY'
+  | 'REMOVE_EXPERTISE_ENTRY'
   | 'SET_CAPABILITY_REQUIREMENTS'
   | 'ADD_CAPABILITY_REQUIREMENT'
   | 'REMOVE_CAPABILITY_REQUIREMENT'
@@ -223,6 +283,8 @@ export interface CreatorBuilderOperation {
   target: string;
   workerId: string;
   workerName: string;
+  expertiseKind?: CreatorExpertiseKind;
+  entryId?: string;
   roleBased: boolean;
   required: boolean;
 }
@@ -280,11 +342,28 @@ export function applyCreatorBuilderOperations(args: {
   let draft: CreatorWorkerDraft = validateCreatorWorkerDraft(args.draft);
   const allowedCapabilities = new Set(args.allowedReadCapabilities);
   const allowedWorkers = new Map(args.allowedWorkers.map((worker) => [worker.id, worker]));
+  let expertise=creatorExpertiseFromMethod(draft.method,draft.expertise??[]);
+  let touchedExpertise=false;
   const appliedOperations: CreatorBuilderOperation[] = [];
   const rejectedOperations: Array<{operation: CreatorBuilderOperation; reason: string}> = [];
 
   const reject = (operation: CreatorBuilderOperation, reason: string) => rejectedOperations.push({operation,reason});
   const apply = (operation: CreatorBuilderOperation) => appliedOperations.push(operation);
+  const appendExpertise=(operation:CreatorBuilderOperation,kind:CreatorExpertiseKind,text:string):boolean=>{
+    const item:CreatorExpertiseEntry={id:expertiseEntryId(kind,text),kind,text:text.trim(),source:'conversation',revision:1};
+    const line=creatorExpertiseMethodLine(item);
+    if(!item.text||line.length>1000){reject(operation,'Each expertise entry must contain 1–1,000 characters, including its label.');return false;}
+    if(draft.method.some((existing)=>existing.toLowerCase()===line.toLowerCase()))return true;
+    if(draft.method.length>=64){reject(operation,'This Worker has reached the current limit of 64 expertise entries. Nothing was discarded.');return false;}
+    if(expertise.some((existing)=>existing.id===item.id)){reject(operation,'An expertise item with that identifier already exists.');return false;}
+    draft={...draft,method:[...draft.method,line]};expertise=[...expertise,item];touchedExpertise=true;
+    return true;
+  };
+  const findExpertiseIndex=(operation:CreatorBuilderOperation):number=>{
+    const key=(operation.entryId||operation.target).trim();
+    return expertise.findIndex((entry)=>entry.id===key||creatorExpertiseMethodLine(entry)===key);
+  };
+
 
   for (const operation of args.operations.slice(0,32)) {
     const value = operation.value.trim();
@@ -306,9 +385,53 @@ export function applyCreatorBuilderOperations(args: {
       case 'SET_ANTI_JOBS': draft={...draft,antiJobs:creatorUniqueStrings(values)}; apply(operation); break;
       case 'ADD_ANTI_JOB': if(value){draft={...draft,antiJobs:creatorUniqueStrings([...draft.antiJobs,value])};apply(operation);}else reject(operation,'Anti-job cannot be empty.'); break;
       case 'REMOVE_ANTI_JOB': draft={...draft,antiJobs:removeCreatorString(draft.antiJobs,target||value)}; apply(operation); break;
-      case 'SET_METHOD_RULES': draft={...draft,method:creatorUniqueStrings(values)}; apply(operation); break;
-      case 'ADD_METHOD_RULE': if(value){draft={...draft,method:creatorUniqueStrings([...draft.method,value])};apply(operation);}else reject(operation,'Method rule cannot be empty.'); break;
-      case 'REMOVE_METHOD_RULE': draft={...draft,method:removeCreatorString(draft.method,target||value)}; apply(operation); break;
+      case 'SET_METHOD_RULES': {
+        // A template or model cannot silently replace the creator's accepted method.
+        // Explicit removals must identify individual entries. Unlike legacy list
+        // fields, methodology must never be silently truncated before validation.
+        if(!Array.isArray(operation.values)||operation.values.length>64||operation.values.some((item)=>typeof item!=='string'||item.trim().length>1000)){
+          reject(operation,'The supplied methodology exceeds the current 64-entry / 1,000-character limit. Nothing was discarded or applied.');
+          break;
+        }
+        for(const item of values)appendExpertise(operation,'rule',item);
+        if(!values.length)reject(operation,'Clearing all expertise requires explicit individual removals.');
+        else if(!rejectedOperations.some((row)=>row.operation===operation))apply(operation);
+        break;
+      }
+      case 'ADD_METHOD_RULE': if(appendExpertise(operation,'rule',value))apply(operation); break;
+      case 'REMOVE_METHOD_RULE': {
+        const index=findExpertiseIndex(operation);
+        if(index<0){reject(operation,'Specify the exact expertise text or ID to remove.');break;}
+        const entry=expertise[index]!;
+        draft={...draft,method:draft.method.filter((line)=>line!==creatorExpertiseMethodLine(entry))};
+        expertise=expertise.filter((_,i)=>i!==index);touchedExpertise=true;apply(operation);break;
+      }
+      case 'ADD_EXPERTISE_ENTRY': {
+        const kind=operation.expertiseKind??'rule';
+        if(!['rule','exception','example','evidence'].includes(kind)){reject(operation,'Expertise kind is unsupported.');break;}
+        if(appendExpertise(operation,kind,value))apply(operation);
+        break;
+      }
+      case 'UPDATE_EXPERTISE_ENTRY': {
+        const index=findExpertiseIndex(operation);
+        if(index<0){reject(operation,'The expertise entry was not found. Review the current draft and retry.');break;}
+        const previous=expertise[index]!;
+        const kind=operation.expertiseKind??previous.kind;
+        if(!['rule','exception','example','evidence'].includes(kind)){reject(operation,'Expertise kind is unsupported.');break;}
+        const replacement={...previous,kind,text:value,revision:previous.revision+1};
+        const line=creatorExpertiseMethodLine(replacement);
+        if(!value||line.length>1000){reject(operation,'Updated expertise must fit within 1,000 characters.');break;}
+        if(draft.method.some((item)=>item!==creatorExpertiseMethodLine(previous)&&item.toLowerCase()===line.toLowerCase())){reject(operation,'The updated expertise duplicates an existing entry.');break;}
+        draft={...draft,method:draft.method.map((item)=>item===creatorExpertiseMethodLine(previous)?line:item)};
+        expertise=expertise.map((entry,i)=>i===index?replacement:entry);touchedExpertise=true;apply(operation);break;
+      }
+      case 'REMOVE_EXPERTISE_ENTRY': {
+        const index=findExpertiseIndex(operation);
+        if(index<0){reject(operation,'The expertise entry was not found. Review the current draft and retry.');break;}
+        const entry=expertise[index]!;
+        draft={...draft,method:draft.method.filter((line)=>line!==creatorExpertiseMethodLine(entry))};
+        expertise=expertise.filter((_,i)=>i!==index);touchedExpertise=true;apply(operation);break;
+      }
       case 'SET_CAPABILITY_REQUIREMENTS': {
         const accepted=values.filter((capability)=>allowedCapabilities.has(capability));
         const rejected=values.filter((capability)=>!allowedCapabilities.has(capability));
@@ -356,7 +479,7 @@ export function applyCreatorBuilderOperations(args: {
   }
 
   // The creator conversation can shape responsibility and methodology, but it can never widen authority.
-  draft={...draft,authorityDefault:'Research & recommend only · No wallet authority'};
+  draft={...draft,authorityDefault:'Research & recommend only · No wallet authority',...(touchedExpertise?{expertise}:{})};
   return {draft:validateCreatorWorkerDraft(draft),appliedOperations,rejectedOperations};
 }
 

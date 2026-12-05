@@ -181,7 +181,7 @@ export async function createCreatorWorker(ownerUserId: string, creatorName: stri
     await client.query(`INSERT INTO worker_definition(id,slug,origin,creator_user_id,creator_name,name,tagline,responsibility,category,publication_status,trust_status)
       VALUES($1,$2,'custom',$3,$4,$5,$6,$7,$8,'draft','unverified')`, [definitionId,slugify(draft.name),ownerUserId,creatorName,draft.name,draft.tagline,draft.responsibility,draft.category]);
     await client.query(`INSERT INTO worker_version(id,worker_definition_id,version,instructions,default_autonomy,capability_requirements)
-      VALUES($1,$2,'0.1.0',$3,'research-recommend',$4::jsonb)`, [versionId,definitionId,JSON.stringify({method:draft.method,collaborators:draft.collaborators??[],networks:draft.networks}),JSON.stringify(draft.capabilityRequirements)]);
+      VALUES($1,$2,'0.1.0',$3,'research-recommend',$4::jsonb)`, [versionId,definitionId,JSON.stringify({method:draft.method,expertise:draft.expertise??[],collaborators:draft.collaborators??[],networks:draft.networks}),JSON.stringify(draft.capabilityRequirements)]);
     await client.query(`INSERT INTO job_contract(worker_version_id,mission,responsibilities,anti_jobs,expected_outputs,success_conditions,default_approval_boundary,default_capability_requirements)
       VALUES($1,$2,$3::jsonb,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8::jsonb)`, [versionId,draft.mission,JSON.stringify(draft.responsibilities),JSON.stringify(draft.antiJobs),JSON.stringify(draft.expectedOutputs),JSON.stringify(draft.successConditions),draft.authorityDefault,JSON.stringify(draft.capabilityRequirements)]);
     for (const capabilityId of draft.capabilityRequirements) {
@@ -252,7 +252,7 @@ export async function listCreatorAssets(ownerUserId:string):Promise<CreatorAsset
   }
   const workerAssets=workers.rows.map((row:any):CreatorAssetRecord=>{const instructions=record(row.instructions); const lineage=row.source_id?{sourceType:row.source_type,sourceId:row.source_id,sourceVersionId:row.source_version_id??undefined,sourceName:row.source_name,sourceCreator:row.source_creator}:undefined; return {
     id:row.id,type:'worker',visibility:row.publication_status,name:row.name,...(row.publication_status==='draft'&&typeof row.builder_draft_name==='string'&&row.builder_draft_name.trim()&&row.builder_draft_name!=='Untitled Creator Worker'?{draftDisplayName:row.builder_draft_name}:{}),version:row.version,versionId:row.version_id,versionHistory:versionHistoryByWorker.get(row.id)??[],createdAt:row.created_at.toISOString(),updatedAt:row.updated_at.toISOString(),
-    worker:{name:row.name,tagline:row.tagline,responsibility:row.responsibility,category:row.category,mission:row.mission,responsibilities:strings(row.responsibilities),antiJobs:strings(row.anti_jobs),expectedOutputs:strings(row.expected_outputs),successConditions:strings(row.success_conditions),method:strings(instructions.method),capabilityRequirements:strings(row.capability_requirements),networks:strings(instructions.networks),authorityDefault:row.default_approval_boundary,collaborators:Array.isArray(instructions.collaborators)?instructions.collaborators as NonNullable<CreatorWorkerDraft['collaborators']>:[],...(lineage?{lineage}:{})},...(lineage?{lineage}:{})};});
+    worker:{name:row.name,tagline:row.tagline,responsibility:row.responsibility,category:row.category,mission:row.mission,responsibilities:strings(row.responsibilities),antiJobs:strings(row.anti_jobs),expectedOutputs:strings(row.expected_outputs),successConditions:strings(row.success_conditions),method:strings(instructions.method),...(Array.isArray(instructions.expertise)&&instructions.expertise.length?{expertise:instructions.expertise as NonNullable<CreatorWorkerDraft['expertise']>}:{}),capabilityRequirements:strings(row.capability_requirements),networks:strings(instructions.networks),authorityDefault:row.default_approval_boundary,collaborators:Array.isArray(instructions.collaborators)?instructions.collaborators as NonNullable<CreatorWorkerDraft['collaborators']>:[],...(lineage?{lineage}:{})},...(lineage?{lineage}:{})};});
   const workflows=await getDatabasePool().query<any>(`SELECT d.*,v.id AS version_id,v.version,v.inputs,v.steps,v.conditions,v.outputs,v.required_capabilities,v.safety_boundaries,v.compatible_workers FROM workflow_definition d JOIN LATERAL(SELECT * FROM workflow_version WHERE workflow_definition_id=d.id AND retired_at IS NULL ORDER BY released_at DESC LIMIT 1)v ON true WHERE d.creator_user_id=$1 ORDER BY d.updated_at DESC`,[ownerUserId]);
   const workflowAssets=workflows.rows.map((row:any):CreatorAssetRecord=>({id:row.id,type:'workflow',visibility:row.publication_status,name:row.name,version:row.version,versionId:row.version_id,createdAt:row.created_at.toISOString(),updatedAt:row.updated_at.toISOString(),workflow:{name:row.name,purpose:row.purpose,inputs:strings(row.inputs),steps:strings(row.steps),conditions:strings(row.conditions),outputs:strings(row.outputs),requiredCapabilities:strings(row.required_capabilities),safetyBoundaries:strings(row.safety_boundaries),compatibleWorkers:strings(row.compatible_workers)}}));
   const capabilities=await getDatabasePool().query<any>(`SELECT c.*,v.id AS version_id,v.version,v.source_metadata,jsonb_agg(jsonb_build_object('original',o.original_operation,'canonical',o.canonical_capability_id,'classification',o.classification,'description',o.description,'inputSchema',o.input_schema,'outputSchema',o.output_schema) ORDER BY o.original_operation) AS operations FROM creator_capability c JOIN LATERAL(SELECT * FROM creator_capability_version WHERE creator_capability_id=c.id AND retired_at IS NULL ORDER BY released_at DESC LIMIT 1)v ON true LEFT JOIN creator_capability_operation o ON o.creator_capability_version_id=v.id WHERE c.creator_user_id=$1 GROUP BY c.id,v.id,v.version,v.source_metadata ORDER BY c.updated_at DESC`,[ownerUserId]);
@@ -283,14 +283,14 @@ export async function publishCreatorAsset(ownerUserId:string,creatorName:string,
 export async function forkWorker(ownerUserId:string,creatorName:string,sourceDefinitionId:string):Promise<CreatorAssetRecord>{
   const source=await getDatabasePool().query<any>(`SELECT d.*,v.id AS version_id,v.version,v.instructions,v.capability_requirements,c.* FROM worker_definition d JOIN LATERAL(SELECT * FROM worker_version WHERE worker_definition_id=d.id AND retired_at IS NULL ORDER BY released_at DESC LIMIT 1)v ON true JOIN job_contract c ON c.worker_version_id=v.id WHERE d.id=$1 AND d.publication_status IN ('published','unlisted')`,[sourceDefinitionId]);
   const row=source.rows[0]; if(!row)throw new Error('SOURCE_WORKER_NOT_FOUND'); const instructions=record(row.instructions);
-  return createCreatorWorker(ownerUserId,creatorName,{name:`${row.name} Copy`,tagline:row.tagline,responsibility:row.responsibility,category:row.category,mission:row.mission,responsibilities:strings(row.responsibilities),antiJobs:strings(row.anti_jobs),expectedOutputs:strings(row.expected_outputs),successConditions:strings(row.success_conditions),method:strings(instructions.method),capabilityRequirements:strings(row.capability_requirements),networks:strings(instructions.networks),authorityDefault:'Research & recommend only · No wallet authority',collaborators:[],lineage:{sourceType:'worker',sourceId:row.id,sourceVersionId:row.version_id,sourceName:row.name,sourceCreator:row.creator_name}});
+  return createCreatorWorker(ownerUserId,creatorName,{name:`${row.name} Copy`,tagline:row.tagline,responsibility:row.responsibility,category:row.category,mission:row.mission,responsibilities:strings(row.responsibilities),antiJobs:strings(row.anti_jobs),expectedOutputs:strings(row.expected_outputs),successConditions:strings(row.success_conditions),method:strings(instructions.method),...(Array.isArray(instructions.expertise)&&instructions.expertise.length?{expertise:instructions.expertise as NonNullable<CreatorWorkerDraft['expertise']>}:{}),capabilityRequirements:strings(row.capability_requirements),networks:strings(instructions.networks),authorityDefault:'Research & recommend only · No wallet authority',collaborators:[],lineage:{sourceType:'worker',sourceId:row.id,sourceVersionId:row.version_id,sourceName:row.name,sourceCreator:row.creator_name}});
 }
 
 export async function createNewWorkerVersion(ownerUserId:string,definitionId:string,input:CreatorWorkerDraft):Promise<CreatorAssetRecord>{
   const draft=validateCreatorWorkerDraft(input); const current=await getDatabasePool().query<{version:string}>(`SELECT v.version FROM worker_definition d JOIN LATERAL(SELECT version FROM worker_version WHERE worker_definition_id=d.id AND retired_at IS NULL ORDER BY released_at DESC LIMIT 1)v ON true WHERE d.id=$1 AND d.creator_user_id=$2`,[definitionId,ownerUserId]);
   const worker=current.rows[0]; if(!worker)throw new Error('CREATOR_WORKER_NOT_FOUND'); const version=nextVersion(worker.version); const versionId=id('cwv');
   await withTransaction(async(client)=>{
-    await client.query(`INSERT INTO worker_version(id,worker_definition_id,version,instructions,default_autonomy,capability_requirements) VALUES($1,$2,$3,$4,'research-recommend',$5::jsonb)`,[versionId,definitionId,version,JSON.stringify({method:draft.method,collaborators:draft.collaborators??[],networks:draft.networks}),JSON.stringify(draft.capabilityRequirements)]);
+    await client.query(`INSERT INTO worker_version(id,worker_definition_id,version,instructions,default_autonomy,capability_requirements) VALUES($1,$2,$3,$4,'research-recommend',$5::jsonb)`,[versionId,definitionId,version,JSON.stringify({method:draft.method,expertise:draft.expertise??[],collaborators:draft.collaborators??[],networks:draft.networks}),JSON.stringify(draft.capabilityRequirements)]);
     await client.query(`INSERT INTO job_contract(worker_version_id,mission,responsibilities,anti_jobs,expected_outputs,success_conditions,default_approval_boundary,default_capability_requirements) VALUES($1,$2,$3::jsonb,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8::jsonb)`,[versionId,draft.mission,JSON.stringify(draft.responsibilities),JSON.stringify(draft.antiJobs),JSON.stringify(draft.expectedOutputs),JSON.stringify(draft.successConditions),draft.authorityDefault,JSON.stringify(draft.capabilityRequirements)]);
     for(const capabilityId of draft.capabilityRequirements)await client.query(`INSERT INTO worker_capability_route(worker_version_id,canonical_capability_id,suitability) SELECT $1,id,'primary' FROM canonical_capability WHERE id=$2 AND effect='read' ON CONFLICT DO NOTHING`,[versionId,capabilityId]);
     await client.query(`UPDATE worker_definition SET name=$3,tagline=$4,responsibility=$5,category=$6,publication_status='draft',updated_at=now() WHERE id=$1 AND creator_user_id=$2`,[definitionId,ownerUserId,draft.name,draft.tagline,draft.responsibility,draft.category]);
@@ -315,6 +315,7 @@ export interface CreatorBuilderSessionRecord {
   draft: CreatorWorkerDraft;
   messages: CreatorBuilderMessageRecord[];
   updatedAt: string;
+  activeRevisionNo?: number;
 }
 
 export interface SaveCreatorBuilderSessionInput {
@@ -323,6 +324,8 @@ export interface SaveCreatorBuilderSessionInput {
   testJobId?: string;
   draft: CreatorWorkerDraft;
   messages: CreatorBuilderMessageRecord[];
+  /** Optional optimistic concurrency token obtained from the last saved session. */
+  expectedRevisionNo?: number;
 }
 
 const CREATOR_BUILDER_STEPS = new Set([
@@ -346,8 +349,8 @@ function validateBuilderMessages(messages: CreatorBuilderMessageRecord[]): Creat
 }
 
 export async function getCreatorBuilderSession(ownerUserId: string, workerId: string): Promise<CreatorBuilderSessionRecord | null> {
-  const session = await getDatabasePool().query<{id:string;step:string;teach_mode:boolean;test_job_id:string|null;draft_snapshot:unknown;updated_at:Date}>(`
-    SELECT s.id,s.step,s.teach_mode,s.test_job_id,s.draft_snapshot,s.updated_at
+  const session = await getDatabasePool().query<{id:string;step:string;teach_mode:boolean;test_job_id:string|null;draft_snapshot:unknown;active_revision_no:number|null;updated_at:Date}>(`
+    SELECT s.id,s.step,s.teach_mode,s.test_job_id,s.draft_snapshot,s.active_revision_no,s.updated_at
     FROM creator_builder_session s
     JOIN worker_definition d ON d.id=s.worker_definition_id
     WHERE s.owner_user_id=$1 AND s.worker_definition_id=$2 AND d.creator_user_id=$1
@@ -365,7 +368,35 @@ export async function getCreatorBuilderSession(ownerUserId: string, workerId: st
     draft,
     messages: messages.rows,
     updatedAt: row.updated_at.toISOString(),
+    ...(row.active_revision_no===null?{}:{activeRevisionNo:row.active_revision_no}),
   };
+}
+
+export interface CreatorExpertiseHistoryItem {
+  revisionNo: number;
+  parentRevisionNo: number | null;
+  sourceTurnId?: string;
+  createdAt: string;
+  counts: { rules: number; exceptions: number; examples: number; evidence: number };
+}
+
+/** Version history comes from the existing immutable, owner-scoped Builder revisions. */
+export async function listCreatorExpertiseHistory(ownerUserId:string,workerId:string):Promise<CreatorExpertiseHistoryItem[]> {
+  const result=await getDatabasePool().query<{revision_no:number;parent_revision_no:number|null;source_turn_id:string|null;draft_snapshot:unknown;created_at:Date}>(`
+    SELECT r.revision_no,r.parent_revision_no,r.source_turn_id,r.draft_snapshot,r.created_at
+    FROM creator_builder_revision r
+    JOIN creator_builder_session s ON s.id=r.session_id
+    JOIN worker_definition d ON d.id=s.worker_definition_id
+    WHERE s.owner_user_id=$1 AND s.worker_definition_id=$2 AND d.creator_user_id=$1
+    ORDER BY r.revision_no DESC LIMIT 20`,[ownerUserId,workerId]);
+  return result.rows.map((row)=>{
+    const draft=row.draft_snapshot as Partial<CreatorWorkerDraft>|null;
+    const entries=Array.isArray(draft?.expertise)?draft.expertise:(Array.isArray(draft?.method)?draft.method.map((text)=>({kind:/^\[Exception\]/i.test(text)?'exception':/^\[Example\]/i.test(text)?'example':/^\[Evidence\]/i.test(text)?'evidence':'rule'})):[]);
+    return {revisionNo:row.revision_no,parentRevisionNo:row.parent_revision_no,
+      ...(row.source_turn_id?{sourceTurnId:row.source_turn_id}:{}),createdAt:row.created_at.toISOString(),
+      counts:{rules:entries.filter((entry)=>entry.kind==='rule').length,exceptions:entries.filter((entry)=>entry.kind==='exception').length,
+        examples:entries.filter((entry)=>entry.kind==='example').length,evidence:entries.filter((entry)=>entry.kind==='evidence').length}};
+  });
 }
 
 export async function saveCreatorBuilderSession(ownerUserId: string, workerId: string, input: SaveCreatorBuilderSessionInput): Promise<CreatorBuilderSessionRecord> {
@@ -377,6 +408,11 @@ export async function saveCreatorBuilderSession(ownerUserId: string, workerId: s
   await withTransaction(async (client) => {
     const owner = await client.query(`SELECT id FROM worker_definition WHERE id=$1 AND creator_user_id=$2`, [workerId, ownerUserId]);
     if (!owner.rowCount) throw new Error('CREATOR_WORKER_NOT_FOUND');
+    const currentSession=await client.query<{id:string;active_revision_no:number|null}>(
+      `SELECT id,active_revision_no FROM creator_builder_session WHERE owner_user_id=$1 AND worker_definition_id=$2 FOR UPDATE`,[ownerUserId,workerId]);
+    if(input.expectedRevisionNo!==undefined && currentSession.rows[0]?.active_revision_no!==input.expectedRevisionNo){
+      throw new Error('CREATOR_BUILDER_STALE_DRAFT');
+    }
     const savedSession = await client.query<{id:string}>(`INSERT INTO creator_builder_session(id,owner_user_id,worker_definition_id,step,teach_mode,test_job_id,draft_snapshot)
       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)
       ON CONFLICT(owner_user_id,worker_definition_id) DO UPDATE SET step=EXCLUDED.step,teach_mode=EXCLUDED.teach_mode,test_job_id=EXCLUDED.test_job_id,draft_snapshot=EXCLUDED.draft_snapshot,updated_at=now()
@@ -543,6 +579,12 @@ export async function recordCreatorBuilderTurn(ownerUserId: string, workerId: st
     const session=await client.query<{id:string;active_revision_no:number|null}>(`SELECT id,active_revision_no FROM creator_builder_session WHERE owner_user_id=$1 AND worker_definition_id=$2 FOR UPDATE`,[ownerUserId,workerId]);
     const row=session.rows[0];
     if(!row)throw new Error('CREATOR_BUILDER_SESSION_NOT_FOUND');
+    // A long model call cannot overwrite another tab's newer saved expertise.
+    const currentSnapshot=await client.query<{draft_snapshot:unknown}>(
+      `SELECT draft_snapshot FROM creator_builder_session WHERE id=$1`,[row.id]);
+    if(currentSnapshot.rows[0]?.draft_snapshot && stableJson(currentSnapshot.rows[0].draft_snapshot)!==stableJson(beforeDraft)){
+      throw new Error('CREATOR_BUILDER_STALE_DRAFT');
+    }
     let activeRevision=row.active_revision_no;
     if(activeRevision===null){
       const maxRevision=await client.query<{max:number|null}>(`SELECT MAX(revision_no)::int AS max FROM creator_builder_revision WHERE session_id=$1`,[row.id]);

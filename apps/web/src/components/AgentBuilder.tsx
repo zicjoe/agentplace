@@ -3,7 +3,7 @@ import { useAppState, useDispatch, uid } from '../state/AppContext';
 import { ResearchMarkdown } from './ResearchMarkdown';
 import { scrollConversationToEnd } from '../platform/scroll';
 import type { WorkerDraftData, CollaboratorConfig } from '../state/types';
-import { createCreatorWorker, createCreatorWorkerVersion, fetchCreatorBuilderSession, interpretCreatorBuilderTurn, publishCreatorAsset, saveCreatorBuilderSession, testCreatorWorker, type CreatorBuilderTurnResult, CREATOR_BUILDER_MESSAGE_LIMIT } from '../platform/creatorApi';
+import { createCreatorWorker, createCreatorWorkerVersion, fetchCreatorBuilderSession, fetchCreatorExpertiseHistory, type CreatorExpertiseHistory, interpretCreatorBuilderTurn, publishCreatorAsset, saveCreatorBuilderSession, testCreatorWorker, type CreatorBuilderTurnResult, CREATOR_BUILDER_MESSAGE_LIMIT } from '../platform/creatorApi';
 import { installDurableWorker } from '../platform/workApi';
 import { WorkerCreateStart } from './WorkerCreateStart';
 import { initialWorkerJobContract, WORKER_CREATION_STARTERS } from '../platform/workerCreationStart';
@@ -99,7 +99,12 @@ function CreatorUserMessage({ content }: { content: string }) {
   );
 }
 
-function LiveDraftPanel({ draft, step, testJobId }: { draft: WorkerDraftData; step: BuilderStep; testJobId?: string }) {
+function LiveDraftPanel({ draft, step, testJobId, history, activeRevisionNo }: {
+  draft: WorkerDraftData; step: BuilderStep; testJobId?: string;
+  history: CreatorExpertiseHistory[]; activeRevisionNo?: number;
+}) {
+  const [showHistory, setShowHistory] = useState(false);
+  const kindNames:Record<string,string>={rule:'Decision rules',exception:'Exceptions',example:'Examples',evidence:'Evidence requirements'};
   const hasContent = draft.name || draft.jobContract || draft.responsibilities.length > 0;
 
   if (!hasContent) {
@@ -161,13 +166,42 @@ function LiveDraftPanel({ draft, step, testJobId }: { draft: WorkerDraftData; st
 
       {draft.method.length > 0 && (
         <DraftSection title="Method / Expertise">
-          <ul className="space-y-1">
-            {draft.method.map((m) => (
-              <li key={m} className="text-[13px] text-text-sub leading-[1.65] flex items-start gap-2">
-                <span className="text-accent mt-0.5 shrink-0">→</span>{m}
-              </li>
-            ))}
-          </ul>
+          {draft.expertise?.length ? (
+            <div className="space-y-4">
+              <p className="text-[11px] text-text-muted">Private, versioned teaching instructions. These are not deterministic financial controls or verified data sources.</p>
+              {(['rule','exception','evidence','example'] as const).map((kind)=>{
+                const entries=draft.expertise?.filter((entry)=>entry.kind===kind)??[];
+                if(!entries.length)return null;
+                return <div key={kind} className="space-y-1.5">
+                  <p className="text-[11px] font-semibold text-text-sub">{kindNames[kind]} · {entries.length}</p>
+                  {entries.map((entry)=><div key={entry.id} className="rounded-xl border border-border-dim bg-panel-raised/50 p-3">
+                    <p className="text-[13px] text-text-sub leading-[1.65] whitespace-pre-wrap break-words">{entry.text}</p>
+                    <p className="mt-2 text-[10px] text-text-dim">Revision {entry.revision} · {entry.source==='legacy'?'Imported from existing methodology':'Captured in Builder conversation'} · <span className="font-mono">{entry.id.slice(0,12)}</span></p>
+                  </div>)}
+                </div>;
+              })}
+            </div>
+          ) : (
+            <ul className="space-y-1">
+              {draft.method.map((m)=><li key={m} className="text-[13px] text-text-sub leading-[1.65] flex items-start gap-2"><span className="text-accent mt-0.5 shrink-0">→</span>{m}</li>)}
+            </ul>
+          )}
+        </DraftSection>
+      )}
+
+      {history.length>0 && (
+        <DraftSection title="Draft history" collapsible defaultOpen={false}>
+          <button type="button" onClick={()=>setShowHistory((value)=>!value)} aria-expanded={showHistory}
+            className="text-xs text-primary underline underline-offset-2">
+            {showHistory?'Hide recent revisions':'Show recent revisions'}
+          </button>
+          <p className="text-[11px] text-text-muted mt-1">Current saved draft revision {activeRevisionNo??'—'}. History is private and read-only here; ask Builder to revise or undo a change.</p>
+          {showHistory && <ol className="mt-3 space-y-2">
+            {history.slice(0,10).map((revision)=><li key={revision.revisionNo} className="rounded-lg border border-border-dim p-2">
+              <span className="text-xs text-text-sub">Draft revision {revision.revisionNo}</span>
+              <span className="block text-[11px] text-text-dim">{revision.counts.rules} rules · {revision.counts.exceptions} exceptions · {revision.counts.evidence} evidence · {revision.counts.examples} examples</span>
+            </li>)}
+          </ol>}
         </DraftSection>
       )}
 
@@ -251,7 +285,7 @@ function normalizeBuilderStep(value: string, visibility: string | undefined, has
 
 function draftSignature(draft: WorkerDraftData): string {
   return JSON.stringify({
-    name:draft.name,jobContract:draft.jobContract,responsibilities:draft.responsibilities,antiJobs:draft.antiJobs,method:draft.method,
+    name:draft.name,jobContract:draft.jobContract,responsibilities:draft.responsibilities,antiJobs:draft.antiJobs,method:draft.method,expertise:draft.expertise??null,
     collaborators:draft.collaborators.map((item)=>({role:item.role,pinnedWorkerId:item.pinnedWorkerId??null,roleBased:item.roleBased,whenUsed:item.whenUsed,contextShared:item.contextShared,required:item.required,fallback:item.fallback??null,authorityBoundary:item.authorityBoundary})),
     capabilities:draft.capabilities,authorityDefault:draft.authorityDefault,networks:draft.networks,lineageSourceId:draft.lineageSourceId??null,lineageSourceName:draft.lineageSourceName??null,lineageSourceCreator:draft.lineageSourceCreator??null,
   });
@@ -268,6 +302,9 @@ export function AgentBuilder() {
   const [testJobId, setTestJobId] = useState<string | undefined>();
   const [step, setStep] = useState<BuilderStep>(initialAsset?.workerDraft ? stepForVisibility(initialAsset.visibility) : 'idle');
   const [teachMode, setTeachMode] = useState(false);
+  const [expertiseHistory, setExpertiseHistory] = useState<CreatorExpertiseHistory[]>([]);
+  const [activeRevisionNo, setActiveRevisionNo] = useState<number | undefined>();
+  const activeRevisionNoRef = useRef<number | undefined>(undefined);
   const [showDetailedSetup, setShowDetailedSetup] = useState(false);
   const [showTemplateLibrary, setShowTemplateLibrary] = useState(false);
   const [showReleasePanel, setShowReleasePanel] = useState(false);
@@ -367,10 +404,18 @@ export function AgentBuilder() {
     setSessionReady(false);
     setSavedAssetId(asset.id);
     setDraft(asset.workerDraft);
+    activeRevisionNoRef.current=undefined;
+    setActiveRevisionNo(undefined);
+    setExpertiseHistory([]);
+    void fetchCreatorExpertiseHistory(asset.id).then((revisions)=>{
+      if(!cancelled)setExpertiseHistory(revisions);
+    }).catch(()=>{ /* History is optional; do not block draft restore. */ });
     lastPersistedDraftSignatureRef.current = draftSignature(asset.workerDraft);
     void fetchCreatorBuilderSession(asset.id).then((session) => {
       if (cancelled) return;
       if (session) {
+        activeRevisionNoRef.current=session.activeRevisionNo;
+        setActiveRevisionNo(session.activeRevisionNo);
         setMessages(session.messages);
         setDraft(session.draft);
         setStep(normalizeBuilderStep(session.step, asset.visibility, Boolean(session.testJobId)));
@@ -412,7 +457,9 @@ export function AgentBuilder() {
     const timer = window.setTimeout(() => {
       const snapshot = { step, teachMode, ...(testJobId ? { testJobId } : {}), draft, messages };
       saveQueueRef.current = saveQueueRef.current.catch(() => undefined).then(async () => {
-        await saveCreatorBuilderSession(savedAssetId, snapshot);
+        const saved=await saveCreatorBuilderSession(savedAssetId, {...snapshot,...(activeRevisionNoRef.current===undefined?{}:{expectedRevisionNo:activeRevisionNoRef.current})});
+        activeRevisionNoRef.current=saved.activeRevisionNo;
+        setActiveRevisionNo(saved.activeRevisionNo);
         if (saveSequence === saveSequenceRef.current) {
           setSaveStatus('saved');
           if (draft.name && draft.name !== 'Untitled Creator Worker') {
@@ -447,6 +494,8 @@ export function AgentBuilder() {
     if (assetCreationPromiseRef.current) return assetCreationPromiseRef.current;
     const promise = createCreatorWorker({ ...draftToSave, testResults: [] }).then((asset) => {
       setSavedAssetId(asset.id);
+      activeRevisionNoRef.current=undefined;
+      setActiveRevisionNo(undefined);
       justCreatedIdRef.current = asset.id;
       dispatch({ type: 'ADD_CREATOR_ASSET', asset });
       // /create/worker/<id> makes reload, bookmarks and browser Back
@@ -538,18 +587,26 @@ export function AgentBuilder() {
         const saveSequence = ++saveSequenceRef.current;
         setSaveStatus('saving');
         setProcessingPhase('saving-instruction');
-        await saveCreatorBuilderSession(assetId, {
+        const savedInstruction=await saveCreatorBuilderSession(assetId, {
+          ...(activeRevisionNoRef.current===undefined?{}:{expectedRevisionNo:activeRevisionNoRef.current}),
           step: mode === 'build' ? 'initial-response' : step,
           teachMode: mode === 'teach',
           ...(testJobId ? {testJobId} : {}),
           draft: baseDraft,
           messages: submittedMessages,
         });
+        activeRevisionNoRef.current=savedInstruction.activeRevisionNo;
+        setActiveRevisionNo(savedInstruction.activeRevisionNo);
         if (saveSequence === saveSequenceRef.current) setSaveStatus('saved');
       }
       setProcessingPhase('interpreting');
       const result:CreatorBuilderTurnResult=await interpretCreatorBuilderTurn(assetId,{message:text,mode,draft:baseDraft,messages:previousMessages});
       setDraft(result.draft);
+      if(result.activeRevisionNo!==undefined){
+        activeRevisionNoRef.current=result.activeRevisionNo;
+        setActiveRevisionNo(result.activeRevisionNo);
+      }
+      void fetchCreatorExpertiseHistory(assetId).then(setExpertiseHistory).catch(()=>undefined);
       setFailedInitialBrief(null);
       setFailedBuilderTurn(null);
       // Initial creation is draft-only: even an unexpected model intent cannot
@@ -578,6 +635,7 @@ export function AgentBuilder() {
       addBuilderMessage(reportedReply);
     } catch(value) {
       const detail=value instanceof Error?value.message:'Agent Builder intelligence is temporarily unavailable.';
+      if(detail.includes('updated elsewhere')||detail.includes('changed during interpretation'))setComposerNotice('The draft changed in another session. Your message is preserved. Reopen the saved Worker before retrying.');
       if (mode === 'build') setFailedInitialBrief(text);
       else setFailedBuilderTurn({text,mode});
       addBuilderMessage(mode==='build'
@@ -782,7 +840,9 @@ You can keep editing or testing this Worker from Agent Builder.`);
     setSaveStatus('saving');
     const snapshot={step,teachMode,...(testJobId?{testJobId}:{}),draft,messages};
     saveQueueRef.current=saveQueueRef.current.catch(()=>undefined).then(async()=>{
-      await saveCreatorBuilderSession(savedAssetId,snapshot);
+      const saved=await saveCreatorBuilderSession(savedAssetId,{...snapshot,...(activeRevisionNoRef.current===undefined?{}:{expectedRevisionNo:activeRevisionNoRef.current})});
+      activeRevisionNoRef.current=saved.activeRevisionNo;
+      setActiveRevisionNo(saved.activeRevisionNo);
       if (saveSequence === saveSequenceRef.current) setSaveStatus('saved');
     }).catch((error)=>{
       console.error('Could not save conversation',error);
@@ -1008,7 +1068,7 @@ You can keep editing or testing this Worker from Agent Builder.`);
         </div>
         <p className="text-[11px] leading-relaxed text-text-muted">Testing, private installation and publication are separate explicit actions. Existing financial safety gates remain in force.</p>
       </div>}
-      <div className="flex-1 min-h-0"><LiveDraftPanel draft={draft} step={step} testJobId={testJobId}/></div>
+      <div className="flex-1 min-h-0"><LiveDraftPanel draft={draft} step={step} testJobId={testJobId} history={expertiseHistory} activeRevisionNo={activeRevisionNo}/></div>
     </div>
   );
 

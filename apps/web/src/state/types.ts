@@ -653,12 +653,22 @@ export interface CreatorTestResult {
   evidence: string;
 }
 
+/** Private instructions. Items are not deterministic runtime policy. */
+export interface WorkerExpertiseEntry {
+  id: string;
+  kind: 'rule' | 'exception' | 'example' | 'evidence';
+  text: string;
+  source: 'legacy' | 'conversation';
+  revision: number;
+}
+
 export interface WorkerDraftData {
   name: string;
   jobContract: string;
   responsibilities: string[];
   antiJobs: string[];
   method: string[];
+  expertise?: WorkerExpertiseEntry[];
   collaborators: CollaboratorConfig[];
   capabilities: string[];
   routineTemplates: string[];

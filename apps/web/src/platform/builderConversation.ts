@@ -52,6 +52,7 @@ export function builderDraftChangeSections(before: WorkerDraftData, after: Worke
     ['responsibilities', 'Responsibilities'],
     ['antiJobs', 'Safety restrictions'],
     ['method', 'Method / Expertise'],
+    ['expertise', 'Structured expertise'],
     ['capabilities', 'Capabilities requested'],
     ['collaborators', 'Collaborators'],
     ['networks', 'Networks'],
@@ -61,5 +62,7 @@ export function builderDraftChangeSections(before: WorkerDraftData, after: Worke
     ['testCases', 'Test scenarios'],
     ['pricing', 'Pricing'],
   ];
-  return fields.filter(([key]) => JSON.stringify(before[key]) !== JSON.stringify(after[key])).map(([, label]) => label);
+  const changes=fields.filter(([key]) => JSON.stringify(before[key]) !== JSON.stringify(after[key])).map(([, label]) => label);
+  // Method and typed expertise refer to one visible draft section, not two unrelated changes.
+  return changes.includes('Method / Expertise') ? changes.filter((label)=>label!=='Structured expertise') : changes;
 }
