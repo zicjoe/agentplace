@@ -1,3 +1,9 @@
+## M17 Stage 2C-A — Pinned Runtime Expertise Grounding (review candidate)
+
+- Bind private creator rules, exceptions, examples and evidence requirements to read-only research for the exact Job-pinned Worker version, including supporting specialists.
+- Preserve full-or-none bounded methodology, audit entry ID/revision provenance without raw private text, and disclose non-application in Job activity.
+- Preserve existing Creator release, installation, permissions, budget, network and Scheduler boundaries; do not claim deterministic financial rule enforcement.
+
 ## v0.17.0 — M17 Stage 2B: Persistent Structured Expertise (review candidate)
 
 - Represent private Worker methodology as typed decision rules, exceptions, examples and evidence requirements within the same durable conversational Builder draft.

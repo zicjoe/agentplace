@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getDatabasePool } from '@agent-place/db';
+import { parsePinnedWorkerExpertise, type PinnedWorkerExpertise } from './expertiseRuntime.js';
 
 export type WorkerOrigin = 'agentplace-original' | 'community' | 'custom';
 export type UserWorkerStatus = 'working' | 'monitoring' | 'standby' | 'needs-you' | 'paused' | 'limited' | 'blocked' | 'issue' | 'removed';
@@ -155,3 +156,21 @@ async function recordWorkerEvent(ownerUserId: string, id: string, workerId: stri
 }
 
 export const moduleManifest = { name: 'workers', layer: 'controlled-runtime', milestone: 3, status: 'production-foundation' } as const;
+
+/**
+ * Read the exact immutable Worker version attached to this owner-scoped Job.
+ * Never substitute a current Builder draft, a public catalog item, or a newer release.
+ * Private method text remains server-side and is not added to catalog responses.
+ */
+export async function getJobPinnedWorkerExpertise(ownerUserId:string,jobId:string,workerId:string,workerVersionId:string):Promise<PinnedWorkerExpertise>{
+  const result=await getDatabasePool().query<{instructions:string|null}>(`SELECT v.instructions
+    FROM job j
+    JOIN job_worker jw ON jw.job_id=j.id AND jw.owner_user_id=j.owner_user_id
+    JOIN worker_version v ON v.id=jw.worker_version_id AND v.worker_definition_id=jw.worker_id
+    WHERE j.owner_user_id=$1 AND j.id=$2 AND jw.worker_id=$3 AND jw.worker_version_id=$4`,
+    [ownerUserId,jobId,workerId,workerVersionId]);
+  if(result.rows.length!==1)throw new Error('WORKER_EXPERTISE_VERSION_NOT_PINNED');
+  return parsePinnedWorkerExpertise(workerVersionId,result.rows[0]!.instructions);
+}
+
+export {creatorGuidancePrompt, expertiseRuntimeManifest} from './expertiseRuntime.js';
