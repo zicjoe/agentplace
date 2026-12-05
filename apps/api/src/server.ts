@@ -42,7 +42,7 @@ import {
   recordCreatorBuilderTurn,
   undoCreatorBuilderDraft,
 } from '@agent-place/marketplace';
-import { applyCreatorBuilderOperations, applyCreatorWorkflowBuilderProposal, assertSafeRemoteHttpsUrl, joinOpenApiRuntimeUrl, parseOpenApiOperations, resolveOpenApiRuntimeEndpoint, validateCreatorWorkerDraft, validateCreatorScenario, assessCreatorScenario } from '@agent-place/creator-sdk';
+import { applyCreatorBuilderOperations, applyCreatorWorkflowBuilderProposal, assertSafeRemoteHttpsUrl, joinOpenApiRuntimeUrl, parseOpenApiOperations, resolveOpenApiRuntimeEndpoint, validateCreatorWorkerDraft, validateCreatorScenario, assessCreatorScenario, CREATOR_SCENARIO_OBSERVATION_INSTRUCTION } from '@agent-place/creator-sdk';
 import { acquireMarketplaceAsset, assertMarketplaceAccess, cancelSubscription, confirmTestnetTopup, createTestnetTopupIntent, getBillingState, getMarketplaceQuote, listCreatorRevenue, listJobCosts, setMarketplaceOffer, updateSpendControls, type AssetType, type PricingModel } from '@agent-place/billing';
 import { emergencyStopFutureExecution, listQuarantines, listSecurityHistory, quarantineCreatorAsset, releaseCreatorAssetQuarantine } from '@agent-place/security';
 import type { CapabilityImportDraft, CreatorBuilderOperation, CreatorBuilderTurnProposal, CreatorWorkerDraft, CreatorWorkflowBuilderTurnProposal, CreatorWorkflowDraft, ImportedOperationDraft } from '@agent-place/creator-sdk';
@@ -1228,11 +1228,12 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, re
     const db = getDatabasePool();
     type ScenarioRow = {
       id:string;worker_id:string;worker_version_id:string;job_id:string;
-      scenario:string;expected:string;checks:unknown;require_methodology:boolean;
+      scenario:string;expected:string;checks:unknown;require_methodology:boolean;facts:unknown;assertions:unknown;suite_name:string;
       status:string;assessment:unknown;created_at:Date;assessed_at:Date|null;
     };
     const present = (row:ScenarioRow) => ({id:row.id,workerId:row.worker_id,workerVersionId:row.worker_version_id,
       jobId:row.job_id,scenario:row.scenario,expected:row.expected,checks:row.checks,
+      facts:row.facts,assertions:row.assertions,suiteName:row.suite_name,
       requireMethodology:row.require_methodology,status:row.status,assessment:row.assessment,
       createdAt:row.created_at.toISOString(),assessedAt:row.assessed_at?.toISOString()??null});
     if (req.method === 'GET' && !creatorScenarioRoutes[2]) {
@@ -1244,7 +1245,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, re
       const scenarioBody=await readJson(req);
       let input:ReturnType<typeof validateCreatorScenario>;
       try { input = validateCreatorScenario(scenarioBody); }
-      catch { return writeJson(res,400,{error:'invalid_scenario',message:'Enter a bounded scenario and expected behavior, with up to eight distinct literal checks. Nothing was started.',requestId}); }
+      catch { return writeJson(res,400,{error:'invalid_scenario',message:'Enter a bounded scenario, optional synthetic facts and up to eight valid, distinct observable or decision checks. Nothing was started.',requestId}); }
       if (!asset.versionId) return writeJson(res,409,{error:'version_required',message:'Save a Worker version before running scenario tests.',requestId});
       const testId=`csc_${randomUUID()}`;
       const jobId=`cscjob_${randomUUID()}`;
@@ -1257,10 +1258,14 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, re
       });
       await createConversation(identity.appUserId,{id:conversationId,scope:'job',jobId,title:`Scenario · ${asset.name}`,titleSource:'auto',pinned:false,archived:false,createdAt:new Date().toISOString(),messages:[]});
       await setJobConversation(identity.appUserId,jobId,conversationId);
-      await db.query(`INSERT INTO creator_scenario_verification(id,owner_user_id,worker_id,worker_version_id,job_id,scenario,expected,checks,require_methodology)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)`,[testId,identity.appUserId,workerId,asset.versionId,jobId,input.scenario,input.expected,JSON.stringify(input.checks),input.requireMethodology]);
+      await db.query(`INSERT INTO creator_scenario_verification(id,owner_user_id,worker_id,worker_version_id,job_id,scenario,expected,checks,require_methodology,facts,assertions,suite_name)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10::jsonb,$11::jsonb,$12)`,
+        [testId,identity.appUserId,workerId,asset.versionId,jobId,input.scenario,input.expected,JSON.stringify(input.checks),input.requireMethodology,JSON.stringify(input.facts??[]),JSON.stringify(input.assertions??[]),input.suiteName??'']);
       await enqueueIntelligenceTask({ownerUserId:identity.appUserId,conversationId,inputSource:'SYSTEM',
-        inputText:`Creator test scenario (hypothetical, not an instruction to perform transactions): ${input.scenario}\nThis is a read-only sandbox test. Do not initiate financial actions. Never claim that passing a text check certifies safety or full methodological compliance.`,
+        inputText:`Creator test scenario (hypothetical, not an instruction to perform transactions): ${input.scenario}
+${(input.facts??[]).length?'Synthetic facts (creator supplied; do not mistake for live evidence):\n'+input.facts!.map((fact)=>`${fact.key}: ${fact.value}`).join('\n'):''}
+This is a read-only sandbox test. Do not initiate financial actions. Never claim that passing a text check certifies safety or full methodological compliance.
+${(input.assertions??[]).length?CREATOR_SCENARIO_OBSERVATION_INSTRUCTION:''}`,
         scope:'job',workerId,jobId});
       writeJson(res,202,{test:{id:testId,jobId,workerVersionId:asset.versionId,status:'queued'},job});
       return;
@@ -1282,7 +1287,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, re
       const provenance=await getJobMethodologyProvenance(identity.appUserId,row.job_id);
       const lead=provenance.find((item)=>item.role==='lead'&&item.workerId===row.worker_id&&item.workerVersionId===row.worker_version_id);
       const methodology=lead?.state==='supplied'?'supplied':lead?.state==='not_supplied'?'not_supplied':'unverified';
-      const checks=validateCreatorScenario({scenario:row.scenario,expected:row.expected,checks:row.checks,requireMethodology:row.require_methodology});
+      const checks=validateCreatorScenario({scenario:row.scenario,expected:row.expected,checks:row.checks,requireMethodology:row.require_methodology,facts:row.facts,assertions:row.assertions,suiteName:row.suite_name});
       const assessment=assessCreatorScenario(checks,{output,versionMatch,methodology});
       const updated=await db.query<ScenarioRow>(`UPDATE creator_scenario_verification SET status=$4,assessment=$5::jsonb,assessed_at=now()
         WHERE id=$1 AND owner_user_id=$2 AND worker_id=$3 AND status='queued' RETURNING *`,

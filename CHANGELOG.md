@@ -1,3 +1,10 @@
+## 2026-12-05 — M17 Stage 2C-C Advanced Observable Decision & Threshold Checks (review candidate)
+
+- Add optional typed decision checks, independent synthetic numerical-threshold calculation and Worker-reported metric comparison, declared exception/evidence-status checks, bounded observation footer parsing, and private version-grouped suite history in existing Scenario Test Studio.
+- Apply additive migration `0028_creator_advanced_scenario_assertions.sql`; historical scenario Jobs, verdicts and pins are unchanged.
+- Add regression tests for numeric boundaries, malformed/duplicate observations, owner-scope and version gates. Keep all compliance outputs explicitly **uncertified**.
+- **Full `pnpm check` and production acceptance still required**; no financial authority, auto-test scheduling or new integrations.
+
 ## M17 Stage 2C-B — Source module resolution compatibility correction
 
 - Fixed native Node source-level Creator SDK tests by exporting scenario-compliance helpers via `.ts` source paths with compiler rewriting to `.js` in build output.

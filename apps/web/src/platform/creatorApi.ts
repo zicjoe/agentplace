@@ -189,6 +189,12 @@ export async function saveCreatorBuilderSession(workerId:string,snapshot:{step:s
 
 // M17 Stage 2C-B — real sandbox scenario Jobs and explicit observable checks.
 export interface CreatorScenarioCheck { kind: 'contains' | 'excludes'; phrase: string; }
+export interface CreatorScenarioFact { key: string; value: number; }
+export type CreatorScenarioAssertion =
+  | {kind:'decision';expected:string}
+  | {kind:'threshold_decision';factKey:string;operator:'lt'|'lte'|'eq'|'gte'|'gt';threshold:number;whenTrue:string;whenFalse:string}
+  | {kind:'exception_override';id:string;expectedDecision:string}
+  | {kind:'evidence_status';expected:'supported'|'limited'|'missing'};
 export interface CreatorScenarioRecord {
   id: string;
   workerId: string;
@@ -197,6 +203,9 @@ export interface CreatorScenarioRecord {
   scenario: string;
   expected: string;
   checks: CreatorScenarioCheck[];
+  facts: CreatorScenarioFact[];
+  assertions: CreatorScenarioAssertion[];
+  suiteName: string;
   requireMethodology: boolean;
   status: 'queued' | 'passed' | 'failed' | 'inconclusive';
   assessment: {
@@ -205,6 +214,8 @@ export interface CreatorScenarioRecord {
     methodology: 'supplied' | 'not_supplied' | 'unverified';
     reason: string;
     complianceProven: false;
+    assertionResults?: Array<{kind:string;label:string;expected:string;observed:string;passed:boolean}>;
+    observationStatus?: 'not_required'|'parsed'|'missing_or_invalid';
   } | null;
   createdAt: string;
   assessedAt: string | null;
@@ -213,7 +224,7 @@ export async function fetchCreatorScenarioTests(workerId:string):Promise<Creator
   const data=await request<{tests:CreatorScenarioRecord[]}>(`/api/v1/creator/workers/${encodeURIComponent(workerId)}/scenario-tests`);
   return data.tests;
 }
-export async function startCreatorScenarioTest(workerId:string,input:{scenario:string;expected:string;checks:CreatorScenarioCheck[];requireMethodology:boolean}):Promise<{id:string;jobId:string;workerVersionId:string;status:'queued'}> {
+export async function startCreatorScenarioTest(workerId:string,input:{scenario:string;expected:string;checks:CreatorScenarioCheck[];requireMethodology:boolean;facts?:CreatorScenarioFact[];assertions?:CreatorScenarioAssertion[];suiteName?:string}):Promise<{id:string;jobId:string;workerVersionId:string;status:'queued'}> {
   const data=await request<{test:{id:string;jobId:string;workerVersionId:string;status:'queued'}}>(`/api/v1/creator/workers/${encodeURIComponent(workerId)}/scenario-tests`,{method:'POST',body:JSON.stringify(input)});
   return data.test;
 }

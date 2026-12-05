@@ -591,5 +591,5 @@ export function parseOpenApiOperations(source: string): ImportedOperationDraft[]
   return operations.slice(0,128);
 }
 
-export { validateCreatorScenario, assessCreatorScenario } from './scenarioCompliance.ts';
-export type { CreatorScenarioInput, CreatorScenarioAssessment, CreatorScenarioCheck, CreatorScenarioVerdict } from './scenarioCompliance.ts';
+export { validateCreatorScenario, assessCreatorScenario, parseCreatorScenarioObservation, CREATOR_SCENARIO_OBSERVATION_INSTRUCTION } from './scenarioCompliance.ts';
+export type { CreatorScenarioInput, CreatorScenarioAssessment, CreatorScenarioCheck, CreatorScenarioVerdict, CreatorScenarioFact, CreatorScenarioAssertion, CreatorScenarioAssertionResult } from './scenarioCompliance.ts';
