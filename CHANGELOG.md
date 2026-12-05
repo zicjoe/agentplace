@@ -1,3 +1,11 @@
+## v0.17.0 — M17 Stage 2A.1 Production Fix: Visible Builder Processing
+
+- Correct the production case where the previous Agent Builder pending reply could be hidden below the scrollable conversation, leaving no visible response until the AI request finished.
+- Render a persistent, accessible **Agent Builder is working…** status next to the composer and a three-dot working reply in the conversation; scroll to newly pending and completed replies.
+- Show truthful create-draft, save-instruction and interpretation phases as they occur in the actual request path, with a Working header badge and spinner on the disabled send button.
+- Prevent duplicate sends before React commits disabled state. Clear feedback on success/failure while retaining saved messages and retry behavior.
+- No database migration, new model calls, Scheduler changes, publication changes or financial authority expansion.
+
 ## v0.17.0 — Milestone 17 Stage 2A.1 (Premium Conversational Builder review candidate)
 
 - Saved Worker Builder sessions now receive owner-scoped deep links on initial creation, with refresh restoration after Creator asset hydration.

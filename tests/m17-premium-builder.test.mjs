@@ -39,7 +39,7 @@ test('Builder reports validated draft changes rather than solely trusting the mo
 test('Premium Builder shows a real pending status and keeps actions separate from chat replies', () => {
   const builder = read('apps/web/src/components/AgentBuilder.tsx');
   assert.match(builder, /Agent Builder is working…/);
-  assert.match(builder, /role="status" aria-live="polite" aria-label="Agent Builder is working"/);
+  assert.match(builder, /role="status" aria-live="polite" aria-atomic="true" aria-label="Agent Builder is working"/);
   const actionReplies=builder.slice(builder.indexOf('function actionButtonsFor('), builder.indexOf('function openReleaseReview('));
   assert.doesNotMatch(actionReplies, /Use privately|Test Worker|Publish publicly|handleLooksRight|handleUsePrivately/);
   assert.match(builder, /function confirmPrivateInstall\(/);

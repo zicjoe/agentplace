@@ -8,6 +8,7 @@ import { installDurableWorker } from '../platform/workApi';
 import { WorkerCreateStart } from './WorkerCreateStart';
 import { initialWorkerJobContract, WORKER_CREATION_STARTERS } from '../platform/workerCreationStart';
 import { appendBuilderSuggestion, builderDraftChangeSections, builderInputProblem, builderTemplateInstruction, builderTurnMode } from '../platform/builderConversation';
+import { builderProcessingDetail, type BuilderProcessingPhase } from '../platform/builderProcessing';
 
 // ── Draft initial state ───────────────────────────────────────────────────────
 
@@ -274,12 +275,15 @@ export function AgentBuilder() {
   const [saveStatus, setSaveStatus] = useState<'unsaved' | 'saving' | 'saved' | 'error'>('unsaved');
   const [mobileTab, setMobileTab] = useState<'chat' | 'draft'>('chat');
   const [isStreaming, setIsStreaming] = useState(false);
+  const [processingPhase, setProcessingPhase] = useState<BuilderProcessingPhase | null>(null);
   const [failedInitialBrief, setFailedInitialBrief] = useState<string | null>(null);
   const [failedBuilderTurn, setFailedBuilderTurn] = useState<{ text:string; mode:'teach'|'edit' } | null>(null);
   const [sessionReady, setSessionReady] = useState(!state.activeCreationId);
   const messageScrollRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const assetCreationPromiseRef = useRef<Promise<string> | null>(null);
+  // Block a second model call before React has committed the disabled send state.
+  const pendingTurnRef = useRef(false);
   const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   // Prevent a newly created asset's route update from reloading its still-active
   // Builder transcript over a pending model request.
@@ -288,8 +292,11 @@ export function AgentBuilder() {
   const lastPersistedDraftSignatureRef = useRef(initialAsset?.workerDraft ? draftSignature(initialAsset.workerDraft) : '');
 
   useEffect(() => {
+    // The indicator is a separate message below the transcript. It must trigger
+    // scrolling when it appears and when the real request advances, not just
+    // when the user message changes. Only scroll the conversation pane.
     scrollConversationToEnd(messageScrollRef.current);
-  }, [messages, showTemplateLibrary]);
+  }, [messages, isStreaming, processingPhase, showTemplateLibrary]);
 
   useEffect(() => {
     if (!input.trim()) return;
@@ -430,7 +437,7 @@ export function AgentBuilder() {
   }
 
   function submitBuilderBrief(brief: string) {
-    if (isStreaming || step === 'testing' || !sessionReady) return;
+    if (pendingTurnRef.current || isStreaming || step === 'testing' || !sessionReady) return;
     const text = brief.trim();
     const problem = builderInputProblem(text, Boolean(savedAssetId), CREATOR_BUILDER_MESSAGE_LIMIT);
     if (problem) { setComposerNotice(problem); return; }
@@ -459,6 +466,8 @@ export function AgentBuilder() {
   }
 
   async function processBuilderTurn(text:string, retryInitial = false, retryMode?:'teach'|'edit', submittedMessage?: BuilderMessage) {
+    if (pendingTurnRef.current) return;
+    pendingTurnRef.current = true;
     const mode:'build'|'edit'|'teach'=retryMode??builderTurnMode(text, step !== 'idle' && !retryInitial, teachMode || step === 'teach-prompt');
     const baseDraft=step==='idle'?seedDraftForBuilder(text):draft;
     if(step==='idle'){
@@ -466,7 +475,10 @@ export function AgentBuilder() {
       setTeachMode(false);
       setStep('initial-response');
     }
+    // Set a visible activity state synchronously in the same turn as Send.
+    // This reports real request phases; it is not fabricated token streaming.
     setIsStreaming(true);
+    setProcessingPhase(savedAssetId ? 'saving-instruction' : 'creating-draft');
     let seedPersisted = Boolean(savedAssetId);
     try {
       const assetId=await ensureSavedWorker(baseDraft);
@@ -479,6 +491,7 @@ export function AgentBuilder() {
         await saveQueueRef.current.catch(() => undefined);
         const saveSequence = ++saveSequenceRef.current;
         setSaveStatus('saving');
+        setProcessingPhase('saving-instruction');
         await saveCreatorBuilderSession(assetId, {
           step: mode === 'build' ? 'initial-response' : step,
           teachMode: mode === 'teach',
@@ -488,6 +501,7 @@ export function AgentBuilder() {
         });
         if (saveSequence === saveSequenceRef.current) setSaveStatus('saved');
       }
+      setProcessingPhase('interpreting');
       const result:CreatorBuilderTurnResult=await interpretCreatorBuilderTurn(assetId,{message:text,mode,draft:baseDraft,messages:previousMessages});
       setDraft(result.draft);
       setFailedInitialBrief(null);
@@ -517,7 +531,6 @@ export function AgentBuilder() {
         : result.reply}\n\n${changedSections.length ? `**Validated draft changes:** ${changedSections.join(', ')}.` : '**Draft configuration unchanged.**'}`;
       addBuilderMessage(reportedReply);
     } catch(value) {
-      setIsStreaming(false);
       const detail=value instanceof Error?value.message:'Agent Builder intelligence is temporarily unavailable.';
       if (mode === 'build') setFailedInitialBrief(text);
       else setFailedBuilderTurn({text,mode});
@@ -526,6 +539,10 @@ export function AgentBuilder() {
           ? `Agent Builder could not interpret the entire brief: ${detail}\n\nAn **initial private draft outline** was saved, but it is **not a completed Worker**. You can retry interpretation without creating another Worker. Nothing was tested, published or granted authority.`
           : `Agent Builder could not save the first draft: ${detail}\n\nNo draft was saved. You can retry without retyping the brief. Nothing was tested, published or granted authority.`
         : `Agent Builder intelligence could not interpret that turn: ${detail}\n\nYour existing draft was not changed.`);
+    } finally {
+      pendingTurnRef.current = false;
+      setIsStreaming(false);
+      setProcessingPhase(null);
     }
   }
 
@@ -782,11 +799,12 @@ You can keep editing or testing this Worker from Agent Builder.`);
           <p className="text-[11px] font-semibold tracking-[0.08em] uppercase text-primary mb-0.5">AgentPlace Studio</p>
           <p className="text-base font-semibold text-text truncate">{draft.name && draft.name !== 'Untitled Creator Worker' ? draft.name : 'Create a Worker'}</p>
           <p className="text-xs text-text-muted hidden sm:block">One conversation · shape, teach, refine</p>
-          <p className={`text-[11px] mt-0.5 ${saveStatus==='error'?'text-danger':'text-text-dim'}`} aria-live="polite">
-            {input.trim() ? 'Unsent input — not saved yet' : saveStatus==='error' ? 'Could not save conversation — retry' : saveStatus==='saving' ? 'Saving conversation…' : saveStatus==='saved' ? 'Conversation saved' : savedAssetId ? 'Draft not yet synchronized' : 'A private draft is created only when you send your first message'}
+          <p className={`text-[11px] mt-0.5 ${isStreaming?'text-primary':saveStatus==='error'?'text-danger':'text-text-dim'}`}>
+            {isStreaming ? 'Agent Builder is working…' : input.trim() ? 'Unsent input — not saved yet' : saveStatus==='error' ? 'Could not save conversation — retry' : saveStatus==='saving' ? 'Saving conversation…' : saveStatus==='saved' ? 'Conversation saved' : savedAssetId ? 'Draft not yet synchronized' : 'A private draft is created only when you send your first message'}
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          {isStreaming && <span aria-hidden="true" className="flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary"><span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />Working</span>}
           {saveStatus==='error' && savedAssetId && <button type="button" onClick={retrySavingSession} className="text-xs text-danger border border-danger/30 rounded-lg px-2 py-1.5">Retry save</button>}
           <button type="button" disabled={!reviewActionsAvailable} onClick={openReleaseReview} className="rounded-xl bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-40">Review & test</button>
           <button onClick={closeSurface} className="text-text-muted hover:text-text p-2 rounded-lg transition-colors" aria-label="Close Builder">
@@ -833,10 +851,15 @@ You can keep editing or testing this Worker from Agent Builder.`);
             </div>
           </div>
         ))}
-        {isStreaming && <div role="status" aria-live="polite" aria-label="Agent Builder is working" className="flex items-center gap-3 max-w-xl">
+        {isStreaming && <div aria-hidden="true" className="flex items-center gap-3 max-w-xl" data-builder-pending-reply>
           <div className="shrink-0 w-8 h-8 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-[10px] font-bold text-primary">AP</div>
-          <div className="flex items-center gap-2 rounded-2xl border border-border-dim bg-panel-raised/65 px-4 py-3 text-sm text-text-sub">
-            <span className="h-2 w-2 rounded-full bg-primary animate-pulse" aria-hidden="true" />Agent Builder is working…
+          <div className="flex items-center gap-3 rounded-2xl border border-primary/15 bg-panel-raised px-4 py-3 text-sm text-text-sub shadow-sm">
+            <span>Agent Builder is working</span>
+            <span className="inline-flex items-center gap-1" >
+              <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" style={{ animationDelay:'0ms' }} />
+              <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" style={{ animationDelay:'150ms' }} />
+              <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" style={{ animationDelay:'300ms' }} />
+            </span>
           </div>
         </div>}
         {showTemplateLibrary && (
@@ -857,6 +880,19 @@ You can keep editing or testing this Worker from Agent Builder.`);
 
       {sessionReady && (
         <div className="px-4 sm:px-7 py-4 border-t border-border-dim shrink-0 bg-bg/95">
+          {isStreaming && (
+            <div role="status" aria-live="polite" aria-atomic="true" aria-label="Agent Builder is working" data-builder-working-status className="mb-3 flex items-center gap-3 rounded-xl border border-primary/20 bg-primary/[0.07] px-3 py-2.5">
+              <span aria-hidden="true" className="shrink-0 inline-flex items-center gap-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" style={{animationDelay:'0ms'}} />
+                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" style={{animationDelay:'150ms'}} />
+                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" style={{animationDelay:'300ms'}} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold text-text">Agent Builder is working…</span>
+                <span className="block text-[11px] leading-relaxed text-text-muted">{builderProcessingDetail(processingPhase)}</span>
+              </span>
+            </div>
+          )}
           {(messages.length > 0 || savedAssetId) && (
             <div className="flex flex-wrap gap-2 mb-2" aria-label="Builder conversation shortcuts">
               <button type="button" onClick={() => setShowTemplateLibrary((value)=>!value)} className="px-2 py-1 text-xs border border-border-dim rounded-lg hover:bg-panel-raised" aria-expanded={showTemplateLibrary}>Browse templates</button>
@@ -878,8 +914,12 @@ You can keep editing or testing this Worker from Agent Builder.`);
               onChange={(event) => { setInput(event.target.value); setComposerNotice(''); }}
               onKeyDown={(event) => { if(event.key === 'Enter' && !event.shiftKey){ event.preventDefault(); handleSend(); } }}
             />
-            <button type="button" aria-label="Send Builder instruction" onClick={handleSend} disabled={!canSend} className="self-end h-11 w-11 flex items-center justify-center bg-primary text-white rounded-xl hover:bg-primary-hover disabled:opacity-40 transition-colors">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
+            <button type="button" aria-label={isStreaming ? 'Agent Builder processing instruction' : 'Send Builder instruction'} onClick={handleSend} disabled={!canSend} className="self-end h-11 w-11 flex items-center justify-center bg-primary text-white rounded-xl hover:bg-primary-hover disabled:opacity-40 transition-colors">
+              {isStreaming ? (
+                <svg aria-hidden="true" className="w-5 h-5 motion-safe:animate-spin" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.35" strokeWidth="2" /><path d="M12 3a9 9 0 0 1 9 9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+              ) : (
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" /></svg>
+              )}
             </button>
           </div>
           <p id="creator-builder-input-limit" role={input.length > CREATOR_BUILDER_MESSAGE_LIMIT ? 'alert' : undefined} className={`mt-2 text-xs ${input.length > CREATOR_BUILDER_MESSAGE_LIMIT ? 'text-red-400' : 'text-text-dim'}`}>

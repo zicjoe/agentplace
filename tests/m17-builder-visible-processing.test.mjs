@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+
+const builder = readFileSync('apps/web/src/components/AgentBuilder.tsx', 'utf8');
+
+test('Builder processing labels are based on real network phases, not fabricated token progress', () => {
+  const result = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--experimental-strip-types', '--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import {builderProcessingDetail} from './apps/web/src/platform/builderProcessing.ts';
+    assert.match(builderProcessingDetail('creating-draft'), /private Worker draft/);
+    assert.match(builderProcessingDetail('saving-instruction'), /Saving your instruction/);
+    assert.match(builderProcessingDetail('interpreting'), /Interpreting your instruction/);
+    assert.match(builderProcessingDetail(null), /Processing your instruction/);
+  `], {encoding:'utf8'});
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+});
+
+test('Builder displays pending feedback persistently beside the composer and in the conversation', () => {
+  assert.match(builder, /data-builder-working-status/);
+  assert.match(builder, /data-builder-pending-reply/);
+  assert.match(builder, /role="status" aria-live="polite" aria-atomic="true" aria-label="Agent Builder is working"/);
+  assert.match(builder, /Agent Builder is working…/);
+  const afterScroll = builder.indexOf('</div>\n\n      {sessionReady && (', builder.indexOf('data-builder-pending-reply'));
+  const pinnedStatus = builder.indexOf('data-builder-working-status');
+  assert.ok(afterScroll !== -1 && pinnedStatus > afterScroll, 'Status must be outside the scrollable conversation, next to the composer');
+  assert.match(builder, /\[messages, isStreaming, processingPhase, showTemplateLibrary\]/);
+  assert.match(builder, /aria-label=\{isStreaming \? 'Agent Builder processing instruction' : 'Send Builder instruction'\}/);
+  assert.match(builder, /motion-safe:animate-spin/);
+});
+
+test('Creating, saving and interpreting each update visible status from the real API path', () => {
+  const fn=builder.slice(builder.indexOf('async function processBuilderTurn('), builder.indexOf('function handleUseExistingExpertise('));
+  assert.match(fn, /if \(pendingTurnRef\.current\) return;/);
+  assert.match(fn, /pendingTurnRef\.current = true;/);
+  assert.match(fn, /setIsStreaming\(true\)/);
+  assert.match(fn, /setProcessingPhase\(savedAssetId \? 'saving-instruction' : 'creating-draft'\)/);
+  assert.match(fn, /await ensureSavedWorker\(baseDraft\)/);
+  assert.match(fn, /setProcessingPhase\('saving-instruction'\);\s*await saveCreatorBuilderSession/);
+  assert.match(fn, /setProcessingPhase\('interpreting'\);\s*const result:CreatorBuilderTurnResult=await interpretCreatorBuilderTurn/);
+  assert.match(fn, /finally \{\s*pendingTurnRef\.current = false;\s*setIsStreaming\(false\);\s*setProcessingPhase\(null\)/);
+  assert.match(fn, /Your existing draft was not changed/);
+});
