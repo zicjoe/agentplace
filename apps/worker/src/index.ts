@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { buildCollaborationPlan, checkCollaborationDependencies } from './collaborationPlan.js';
+import { directWorkerBinding, isDirectWorkerLead, type DirectWorkerBinding } from './directWorkerBinding.js';
 import { researchStageLabels, collaborationHasGaps, finalResearchStageIds } from './jobProgressTruth.js';
 import { resolveManagerWalletResearch, type ManagerWalletRef } from './managerWalletContext.js';
 import { resolveManagerObjects, recoverBlockedWorkerRequest, missingExplicitInstalledWorkers, shouldExecuteExplicitTeam, type ManagerObject, type ManagerObjectResolution } from './managerObjectContext.js';
@@ -48,7 +49,7 @@ import {
 } from '@agent-place/router';
 import { createTraceId, defineService, parseEnvironmentContract, type TraceId } from '@agent-place/shared';
 import { createServiceLogger } from '@agent-place/observability';
-import { getWorkerCatalogVersions, getJobPinnedWorkerExpertise, creatorGuidancePrompt, expertiseRuntimeManifest, listWorkerCatalog } from '@agent-place/workers';
+import { getUserWorker, getWorkerCatalogVersions, getJobPinnedWorkerExpertise, creatorGuidancePrompt, expertiseRuntimeManifest, listWorkerCatalog } from '@agent-place/workers';
 import { collectRoutedIntelligenceWithFallback, intelligenceEvidencePrompt, reconcileResearchRuntimeClaims, type IntelligenceSubject } from '@agent-place/intelligence';
 import {
   appendCoverageFallback,
@@ -440,8 +441,14 @@ function toRouteProposal(decision: Decision): RouteProposal {
   };
 }
 
-async function routeTask(task: IntelligenceTask, context: IntelligenceContextValue, decision: Decision, selectedWorkers: readonly string[] = []): Promise<DurableRouteDecision> {
+async function routeTask(task: IntelligenceTask, context: IntelligenceContextValue, decision: Decision, selectedWorkers: readonly string[] = [], directBinding?: DirectWorkerBinding): Promise<DurableRouteDecision> {
   const defaultProvider = getModelCatalog().defaultProvider;
+  // Private creator Workers are absent from the public Discover catalog. A
+  // direct conversation must load its exact owner-installed release, not
+  // silently fall back to the public Crypto Researcher.
+  if (context.scope === 'worker' && (!directBinding || !context.worker || directBinding.workerId !== context.worker.id)) {
+    throw new Error('DIRECT_WORKER_BINDING_UNAVAILABLE');
+  }
   // Follow-ups inside a Job must preserve the immutable persisted Job team.
   // The model's newer proposal cannot invent or silently replace participants.
   const existingJob=context.scope==='job' && context.jobId
@@ -452,7 +459,9 @@ async function routeTask(task: IntelligenceTask, context: IntelligenceContextVal
     : context.scope === 'job'
       ? existingJob!.leadWorkerId
       : selectedWorkers[0];
-  const forcedSupportingWorkerIds = context.scope === 'job' ? existingJob!.supportingWorkerIds : selectedWorkers.length ? selectedWorkers.slice(1) : undefined;
+  // A direct single-Worker conversation never silently recruits a second lead
+  // or specialist merely because a public Worker matches a research tool.
+  const forcedSupportingWorkerIds = context.scope === 'worker' ? [] : context.scope === 'job' ? existingJob!.supportingWorkerIds : selectedWorkers.length ? selectedWorkers.slice(1) : undefined;
   const assignments = context.scope==='job' && existingJob
     ? await getJobWorkerVersionAssignments(task.ownerUserId,existingJob.id)
     : task.jobId ? await getJobWorkerVersionAssignments(task.ownerUserId, task.jobId) : [];
@@ -465,6 +474,7 @@ async function routeTask(task: IntelligenceTask, context: IntelligenceContextVal
   const forcedWorkerVersionIds = Object.fromEntries([
     ...selectedVersions.map((item)=>[item.worker_definition_id,item.worker_version_id]),
     ...assignments.map((item)=>[item.workerId,item.workerVersionId]),
+    ...(directBinding ? [[directBinding.workerId, directBinding.workerVersionId]] : []),
   ]);
   return planRoute({
     ownerUserId: task.ownerUserId,
@@ -502,7 +512,7 @@ async function addAssistantMessage(
   });
 }
 
-async function createResearchJob(task: IntelligenceTask, context: IntelligenceContextValue, decision: Decision, route: DurableRouteDecision, previousReport?: ManagerReportReference): Promise<{ jobId: string; jobConversationId: string }> {
+async function createResearchJob(task: IntelligenceTask, context: IntelligenceContextValue, decision: Decision, route: DurableRouteDecision, previousReport?: ManagerReportReference, directBinding?: DirectWorkerBinding): Promise<{ jobId: string; jobConversationId: string }> {
   if (context.scope === 'job' && context.job) {
     await attachRouteDecisionToJob(task.ownerUserId, task.id, context.job.id);
     return { jobId: context.job.id, jobConversationId: context.conversationId };
@@ -524,6 +534,9 @@ async function createResearchJob(task: IntelligenceTask, context: IntelligenceCo
     leadWorkerId: route.leadWorkerId,
     supportingWorkerIds: route.supportingWorkerIds,
     ...(context.workerId ? { originWorkerId: context.workerId } : {}),
+    // Pin the exact version used for routing. A concurrent creator update
+    // cannot change the version between routing and Job creation.
+    ...(directBinding ? { workerVersionOverrides: { [directBinding.workerId]: directBinding.workerVersionId } } : {}),
     originConversationId: context.conversationId,
     currentStage: stages[1]?.label ?? stages[0]?.label ?? 'Researching',
     stages,
@@ -1255,6 +1268,20 @@ async function processTask(task: IntelligenceTask, traceId: TraceId): Promise<vo
   }
   const context = await getIntelligenceContext(task.ownerUserId, task.conversationId);
   if (!context) throw new Error('INTELLIGENCE_CONTEXT_NOT_FOUND');
+  const directInstalled = context.scope === 'worker' && context.workerId
+    ? await getUserWorker(task.ownerUserId, context.workerId)
+    : null;
+  const directBinding = context.scope === 'worker'
+    ? directWorkerBinding(context.workerId, directInstalled)
+    : null;
+  // Context lookup or a stale/paused/removed private Worker must never
+  // downgrade a direct Worker request into a generic Manager research Job.
+  if (context.scope === 'worker' && (!directBinding || !context.worker || context.worker.id !== directBinding.workerId)) {
+    await addAssistantMessage(task.ownerUserId, context.conversationId,
+      'This Worker is not currently available with a valid installed version. No other Worker was substituted and no research Job was started. Check the Worker installation and status, then try again.');
+    await completeIntelligenceTask(task.id);
+    return;
+  }
   if(context.scope==='worker' && task.inputSource==='USER_MESSAGE'){
     const requested=missingExplicitInstalledWorkers(taskText(task,context),[],await listWorkerCatalog());
     if(shouldExecuteExplicitTeam(taskText(task,context),requested.length)){
@@ -1391,7 +1418,13 @@ async function processTask(task: IntelligenceTask, traceId: TraceId): Promise<vo
     return;
   }
 
-  const route = await routeTask(task, context, decision, objectRequest?.selectedWorkers ?? []);
+  const route = await routeTask(task, context, decision, objectRequest?.selectedWorkers ?? [], directBinding ?? undefined);
+  if (directBinding && !isDirectWorkerLead(directBinding, route.leadWorkerId)) {
+    await addAssistantMessage(task.ownerUserId, context.conversationId,
+      "I could not safely route this request to the Worker you opened. No substitute Worker was used and no research Job was started. Please check this Worker's availability.");
+    await completeIntelligenceTask(task.id);
+    return;
+  }
   if(context.scope==='job' && context.jobId){
     const recorded=await getJob(task.ownerUserId,context.jobId);
     if(!recorded || recorded.leadWorkerId!==route.leadWorkerId ||
@@ -1430,7 +1463,7 @@ async function processTask(task: IntelligenceTask, traceId: TraceId): Promise<vo
     return;
   }
 
-  const { jobId, jobConversationId } = await createResearchJob(task, context, decision, route, previousReport);
+  const { jobId, jobConversationId } = await createResearchJob(task, context, decision, route, previousReport, directBinding ?? undefined);
   await executeResearch(task, context, decision, route, jobId, jobConversationId, traceId, previousReport);
   await completeIntelligenceTask(task.id);
 }

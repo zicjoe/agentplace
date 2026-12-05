@@ -119,6 +119,13 @@
 
 # Changelog
 
+## M17 Stage 2C-A — Direct private Worker routing fix (review candidate)
+
+- Fix direct installed private creator Worker conversations falling back to Crypto Researcher as lead due to public-catalog-only Router visibility.
+- Bind exact owner-installed Worker version for planning and Job creation; reject wrong leads and inactive Worker scope, no silent replacements.
+- Keep single Worker conversations single-Worker; preserve pinned methodology provenance and financial safety boundaries.
+
+
 ## M15 Stage 1 — Intelligence Reliability & Evidence-Grounded Synthesis (review candidate)
 
 - Implemented bounded DexScreener 429/5xx retry behavior, per-Job duplicate-read coalescing for market/liquidity and identical Nansen flow requests, explicit 1-day Nansen windows and sanitized request fingerprints.
