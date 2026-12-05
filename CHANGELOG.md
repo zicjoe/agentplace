@@ -1,3 +1,16 @@
+## M17 Stage 2C-B — Source module resolution compatibility correction
+
+- Fixed native Node source-level Creator SDK tests by exporting scenario-compliance helpers via `.ts` source paths with compiler rewriting to `.js` in build output.
+- Added a regression test to protect both source-test imports and compiled-JavaScript import specifiers.
+- No change to scenario assessment logic, database schema, financial authority, or Scheduler behavior.
+
+## M17 Stage 2C-B — Version-pinned Scenario Test Studio (review candidate)
+
+- Add private owner-scoped scenario Job history, exact pinned Worker-version checks, and completed-model-run methodology provenance gating.
+- Provide a conversationally suggested, explicitly launched read-only Scenario Test Studio inside Review & Test.
+- Compare actual completed lead Worker answers with bounded literal assertions; report Passed, Failed or Inconclusive without asserting full semantic or financial-safety compliance.
+- Add PostgreSQL migration `0027_creator_scenario_verification.sql` and milestone verification.
+
 ## M17 Stage 2C-A — Methodology provenance observability correction (review candidate)
 
 - Job Workspace → Activity displays redacted per-Worker methodology status from owner-scoped pinned versions and completed research model-run manifests.

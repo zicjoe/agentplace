@@ -10,6 +10,7 @@ import { initialWorkerJobContract, WORKER_CREATION_STARTERS } from '../platform/
 import { appendBuilderSuggestion, builderDraftChangeSections, builderInputProblem, builderTemplateInstruction, builderTurnMode } from '../platform/builderConversation';
 import { builderProcessingDetail, type BuilderProcessingPhase } from '../platform/builderProcessing';
 import { isBuilderConversationNearBottom, showBuilderScrollAwayStatus } from '../platform/builderScroll';
+import { CreatorScenarioStudio } from './CreatorScenarioStudio';
 
 // ── Draft initial state ───────────────────────────────────────────────────────
 
@@ -308,6 +309,8 @@ export function AgentBuilder() {
   const [showDetailedSetup, setShowDetailedSetup] = useState(false);
   const [showTemplateLibrary, setShowTemplateLibrary] = useState(false);
   const [showReleasePanel, setShowReleasePanel] = useState(false);
+  const [suggestedScenario, setSuggestedScenario] = useState<{scenario:string;expected:string} | null>(null);
+  useEffect(()=>{setSuggestedScenario(null);},[state.activeCreationId]);
   const [restoreIssue, setRestoreIssue] = useState<string | null>(null);
   const [composerNotice, setComposerNotice] = useState('');
   const [saveStatus, setSaveStatus] = useState<'unsaved' | 'saving' | 'saved' | 'error'>('unsaved');
@@ -617,6 +620,10 @@ export function AgentBuilder() {
       // Those are reserved for the explicit user controls below in every mode.
       const explicitActionOnly = result.intent === 'TEST' || result.intent === 'SAVE_PRIVATE' || result.intent === 'PUBLISH';
       const intent = initialActionAttempt || explicitActionOnly ? 'MODIFY_DRAFT' : result.intent;
+      if(result.intent==='TEST'&&result.testScenario.trim()){
+        setSuggestedScenario({scenario:result.testScenario,expected:result.testExpected.trim()||'Review the real Job output against the saved methodology.'});
+        setShowReleasePanel(true);
+      }
       if(intent==='TEACH'){
         setTeachMode(true);
         setStep('teach-response');
@@ -1055,7 +1062,7 @@ You can keep editing or testing this Worker from Agent Builder.`);
         </div>
         <button type="button" disabled={!reviewActionsAvailable} onClick={() => setShowReleasePanel((value) => !value)} aria-expanded={showReleasePanel} className="rounded-xl border border-border px-3 py-2 text-xs font-medium text-text-sub hover:bg-panel-raised disabled:opacity-40">{showReleasePanel ? 'Close review' : 'Review & test'}</button>
       </div>
-      {showReleasePanel && <div className="shrink-0 bg-panel-raised/75 border-b border-border px-5 py-5 space-y-3" role="region" aria-label="Worker review and next actions">
+      <div className={`${showReleasePanel ? '' : 'hidden'} shrink-0 max-h-[68vh] overflow-y-auto bg-panel-raised/75 border-b border-border px-5 py-5 space-y-3`} role="region" aria-label="Worker review and next actions">
         <h3 className="text-sm font-semibold text-text">Review your Worker</h3>
         <p className="text-xs leading-relaxed text-text-sub">Check the draft and its restrictions before running a real sandbox test. A test does not prove readiness or grant authority.</p>
         <div className="flex flex-wrap gap-2">
@@ -1067,7 +1074,8 @@ You can keep editing or testing this Worker from Agent Builder.`);
           {testJobId && <button type="button" onClick={() => dispatch({type: 'SET_ACTIVE_JOB', id:testJobId})} className="rounded-xl border border-border px-3 py-2 text-xs text-text-sub">Open test Job</button>}
         </div>
         <p className="text-[11px] leading-relaxed text-text-muted">Testing, private installation and publication are separate explicit actions. Existing financial safety gates remain in force.</p>
-      </div>}
+        {savedAssetId && <CreatorScenarioStudio workerId={savedAssetId} prepareWorkerVersion={()=>ensureCurrentWorkerVersion(savedAssetId,draft)} onOpenJob={(jobId)=>dispatch({type:'SET_ACTIVE_JOB',id:jobId})} suggested={suggestedScenario} onAcceptSuggestion={()=>setSuggestedScenario(null)} />}
+      </div>
       <div className="flex-1 min-h-0"><LiveDraftPanel draft={draft} step={step} testJobId={testJobId} history={expertiseHistory} activeRevisionNo={activeRevisionNo}/></div>
     </div>
   );

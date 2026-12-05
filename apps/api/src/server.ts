@@ -22,7 +22,7 @@ import {
   type ConversationDraft,
   type DurableConversationMessage,
 } from '@agent-place/context';
-import { checkDatabase, getRuntimeClassReadiness } from '@agent-place/db';
+import { checkDatabase, getRuntimeClassReadiness, getDatabasePool } from '@agent-place/db';
 import { listCanonicalCapabilities, listCapabilityImplementations } from '@agent-place/capabilities';
 import {
   createCapabilityImport,
@@ -42,7 +42,7 @@ import {
   recordCreatorBuilderTurn,
   undoCreatorBuilderDraft,
 } from '@agent-place/marketplace';
-import { applyCreatorBuilderOperations, applyCreatorWorkflowBuilderProposal, assertSafeRemoteHttpsUrl, joinOpenApiRuntimeUrl, parseOpenApiOperations, resolveOpenApiRuntimeEndpoint, validateCreatorWorkerDraft } from '@agent-place/creator-sdk';
+import { applyCreatorBuilderOperations, applyCreatorWorkflowBuilderProposal, assertSafeRemoteHttpsUrl, joinOpenApiRuntimeUrl, parseOpenApiOperations, resolveOpenApiRuntimeEndpoint, validateCreatorWorkerDraft, validateCreatorScenario, assessCreatorScenario } from '@agent-place/creator-sdk';
 import { acquireMarketplaceAsset, assertMarketplaceAccess, cancelSubscription, confirmTestnetTopup, createTestnetTopupIntent, getBillingState, getMarketplaceQuote, listCreatorRevenue, listJobCosts, setMarketplaceOffer, updateSpendControls, type AssetType, type PricingModel } from '@agent-place/billing';
 import { emergencyStopFutureExecution, listQuarantines, listSecurityHistory, quarantineCreatorAsset, releaseCreatorAssetQuarantine } from '@agent-place/security';
 import type { CapabilityImportDraft, CreatorBuilderOperation, CreatorBuilderTurnProposal, CreatorWorkerDraft, CreatorWorkflowBuilderTurnProposal, CreatorWorkflowDraft, ImportedOperationDraft } from '@agent-place/creator-sdk';
@@ -115,7 +115,7 @@ import {
 } from '@agent-place/notifications';
 import { getRouteDecisionForJob } from '@agent-place/router';
 import { listJobIntelligenceEvidence } from '@agent-place/intelligence';
-import { createJob, enqueueIntelligenceTask, getIntelligenceTask, getLatestIntelligenceTask, getJob, getJobEvidence, jobStatuses, listActivity, listJobs, setJobConversation, type JobDraft } from '@agent-place/jobs';
+import { createJob, enqueueIntelligenceTask, getIntelligenceTask, getLatestIntelligenceTask, getJob, getJobEvidence, getJobWorkerVersionAssignments, jobStatuses, listActivity, listJobs, setJobConversation, type JobDraft } from '@agent-place/jobs';
 import { getUserWorker, getJobMethodologyProvenance, installWorker, listUserWorkers, listWorkerCatalog, updateInstalledWorkerVersion, updateUserWorker, type UserWorkerStatus } from '@agent-place/workers';
 import { createAgentAccount, createWatchWallet, connectWallet, getWallet, listAgentAccounts, listWallets, observeWalletNetwork, updateWallet, type WalletNamespace } from '@agent-place/wallets';
 import {
@@ -1214,6 +1214,82 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, re
       throw error;
     }
     return;
+  }
+
+  // M17 Stage 2C-B: actual read-only sandbox Jobs + explicit, reproducible checks.
+  // Tests are owner-scoped, version-pinned, and never authorize installation or execution.
+  const creatorScenarioRoutes = url.pathname.match(/^\/api\/v1\/creator\/workers\/([^/]+)\/scenario-tests(?:\/([^/]+)\/evaluate)?$/);
+  if (creatorScenarioRoutes && (req.method === 'GET' || req.method === 'POST')) {
+    const identity = await requireIdentity(req);
+    const workerId = decodeURIComponent(creatorScenarioRoutes[1] ?? '');
+    const assets = await listCreatorAssets(identity.appUserId);
+    const asset = assets.find((item) => item.type === 'worker' && item.id === workerId);
+    if (!asset?.worker) return writeJson(res,404,{error:'not_found',message:'Creator Worker not found.',requestId});
+    const db = getDatabasePool();
+    type ScenarioRow = {
+      id:string;worker_id:string;worker_version_id:string;job_id:string;
+      scenario:string;expected:string;checks:unknown;require_methodology:boolean;
+      status:string;assessment:unknown;created_at:Date;assessed_at:Date|null;
+    };
+    const present = (row:ScenarioRow) => ({id:row.id,workerId:row.worker_id,workerVersionId:row.worker_version_id,
+      jobId:row.job_id,scenario:row.scenario,expected:row.expected,checks:row.checks,
+      requireMethodology:row.require_methodology,status:row.status,assessment:row.assessment,
+      createdAt:row.created_at.toISOString(),assessedAt:row.assessed_at?.toISOString()??null});
+    if (req.method === 'GET' && !creatorScenarioRoutes[2]) {
+      const result = await db.query<ScenarioRow>(`SELECT * FROM creator_scenario_verification WHERE owner_user_id=$1 AND worker_id=$2 ORDER BY created_at DESC LIMIT 25`,[identity.appUserId,workerId]);
+      writeJson(res,200,{tests:result.rows.map(present)});
+      return;
+    }
+    if (req.method === 'POST' && !creatorScenarioRoutes[2]) {
+      const scenarioBody=await readJson(req);
+      let input:ReturnType<typeof validateCreatorScenario>;
+      try { input = validateCreatorScenario(scenarioBody); }
+      catch { return writeJson(res,400,{error:'invalid_scenario',message:'Enter a bounded scenario and expected behavior, with up to eight distinct literal checks. Nothing was started.',requestId}); }
+      if (!asset.versionId) return writeJson(res,409,{error:'version_required',message:'Save a Worker version before running scenario tests.',requestId});
+      const testId=`csc_${randomUUID()}`;
+      const jobId=`cscjob_${randomUUID()}`;
+      const conversationId=scopedId('ctestconv',identity.appUserId,jobId);
+      const job=await createJob(identity.appUserId,{
+        id:jobId,title:`Scenario · ${asset.name}`,goal:input.scenario,status:'PLANNED',environment:deploymentJobEnvironment(),
+        kind:'research',originType:'agentplace',leadWorkerId:workerId,supportingWorkerIds:[],currentStage:'Creator scenario queued',
+        stages:[{id:'plan',label:'Plan',ordinal:0,status:'active'},{id:'research',label:'Research',ordinal:1,status:'pending'},{id:'result',label:'Result',ordinal:2,status:'pending'}],
+        workerVersionOverrides:{[workerId]:asset.versionId},
+      });
+      await createConversation(identity.appUserId,{id:conversationId,scope:'job',jobId,title:`Scenario · ${asset.name}`,titleSource:'auto',pinned:false,archived:false,createdAt:new Date().toISOString(),messages:[]});
+      await setJobConversation(identity.appUserId,jobId,conversationId);
+      await db.query(`INSERT INTO creator_scenario_verification(id,owner_user_id,worker_id,worker_version_id,job_id,scenario,expected,checks,require_methodology)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)`,[testId,identity.appUserId,workerId,asset.versionId,jobId,input.scenario,input.expected,JSON.stringify(input.checks),input.requireMethodology]);
+      await enqueueIntelligenceTask({ownerUserId:identity.appUserId,conversationId,inputSource:'SYSTEM',
+        inputText:`Creator test scenario (hypothetical, not an instruction to perform transactions): ${input.scenario}\nThis is a read-only sandbox test. Do not initiate financial actions. Never claim that passing a text check certifies safety or full methodological compliance.`,
+        scope:'job',workerId,jobId});
+      writeJson(res,202,{test:{id:testId,jobId,workerVersionId:asset.versionId,status:'queued'},job});
+      return;
+    }
+    if (req.method === 'POST' && creatorScenarioRoutes[2]) {
+      const testId=decodeURIComponent(creatorScenarioRoutes[2]??'');
+      const record=await db.query<ScenarioRow>(`SELECT * FROM creator_scenario_verification WHERE owner_user_id=$1 AND worker_id=$2 AND id=$3`,[identity.appUserId,workerId,testId]);
+      const row=record.rows[0];
+      if(!row)return writeJson(res,404,{error:'not_found',message:'Scenario test not found.',requestId});
+      if(row.status!=='queued')return writeJson(res,200,{test:present(row)});
+      const job=await getJob(identity.appUserId,row.job_id);
+      if(!job)return writeJson(res,409,{error:'job_missing',message:'The scenario Job is unavailable; no verdict was fabricated.',requestId});
+      if(!['COMPLETED','FAILED_FINAL','BLOCKED'].includes(job.status))return writeJson(res,200,{test:present(row),jobStatus:job.status});
+      const assignments=await getJobWorkerVersionAssignments(identity.appUserId,row.job_id);
+      const pin=assignments.find((item)=>item.role==='lead');
+      const versionMatch=pin?.workerId===row.worker_id&&pin.workerVersionId===row.worker_version_id;
+      const convo=job.jobConversationId?await getConversation(identity.appUserId,job.jobConversationId):null;
+      const output=job.status==='COMPLETED'?(convo?.messages.filter((message)=>message.role==='specialist'&&message.specialist?.role==='Lead Worker'&&message.jobId===row.job_id).at(-1)?.content??null):null;
+      const provenance=await getJobMethodologyProvenance(identity.appUserId,row.job_id);
+      const lead=provenance.find((item)=>item.role==='lead'&&item.workerId===row.worker_id&&item.workerVersionId===row.worker_version_id);
+      const methodology=lead?.state==='supplied'?'supplied':lead?.state==='not_supplied'?'not_supplied':'unverified';
+      const checks=validateCreatorScenario({scenario:row.scenario,expected:row.expected,checks:row.checks,requireMethodology:row.require_methodology});
+      const assessment=assessCreatorScenario(checks,{output,versionMatch,methodology});
+      const updated=await db.query<ScenarioRow>(`UPDATE creator_scenario_verification SET status=$4,assessment=$5::jsonb,assessed_at=now()
+        WHERE id=$1 AND owner_user_id=$2 AND worker_id=$3 AND status='queued' RETURNING *`,
+        [testId,identity.appUserId,workerId,assessment.verdict,JSON.stringify(assessment)]);
+      writeJson(res,200,{test:present(updated.rows[0]??row)});
+      return;
+    }
   }
 
   const creatorWorkerTestMatch = url.pathname.match(/^\/api\/v1\/creator\/workers\/([^/]+)\/test$/);

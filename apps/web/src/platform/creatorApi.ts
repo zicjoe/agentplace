@@ -186,3 +186,37 @@ export async function saveCreatorBuilderSession(workerId:string,snapshot:{step:s
   const data=await request<{session:ApiCreatorBuilderSession}>(`/api/v1/creator/workers/${encodeURIComponent(workerId)}/builder-session`,{method:'PUT',body:JSON.stringify({step:snapshot.step,teachMode:snapshot.teachMode,...(snapshot.testJobId?{testJobId:snapshot.testJobId}:{}),draft:toWorkerDraft(snapshot.draft),...(snapshot.expectedRevisionNo===undefined?{}:{expectedRevisionNo:snapshot.expectedRevisionNo}),messages:snapshot.messages})});
   return {workerId:data.session.workerId,step:data.session.step,teachMode:data.session.teachMode,...(data.session.testJobId?{testJobId:data.session.testJobId}:{}),draft:workerDraft(data.session.draft),messages:data.session.messages,updatedAt:new Date(data.session.updatedAt),...(data.session.activeRevisionNo===undefined?{}:{activeRevisionNo:data.session.activeRevisionNo})};
 }
+
+// M17 Stage 2C-B — real sandbox scenario Jobs and explicit observable checks.
+export interface CreatorScenarioCheck { kind: 'contains' | 'excludes'; phrase: string; }
+export interface CreatorScenarioRecord {
+  id: string;
+  workerId: string;
+  workerVersionId: string;
+  jobId: string;
+  scenario: string;
+  expected: string;
+  checks: CreatorScenarioCheck[];
+  requireMethodology: boolean;
+  status: 'queued' | 'passed' | 'failed' | 'inconclusive';
+  assessment: {
+    verdict: 'passed' | 'failed' | 'inconclusive';
+    checks: Array<CreatorScenarioCheck & { passed: boolean }>;
+    methodology: 'supplied' | 'not_supplied' | 'unverified';
+    reason: string;
+    complianceProven: false;
+  } | null;
+  createdAt: string;
+  assessedAt: string | null;
+}
+export async function fetchCreatorScenarioTests(workerId:string):Promise<CreatorScenarioRecord[]> {
+  const data=await request<{tests:CreatorScenarioRecord[]}>(`/api/v1/creator/workers/${encodeURIComponent(workerId)}/scenario-tests`);
+  return data.tests;
+}
+export async function startCreatorScenarioTest(workerId:string,input:{scenario:string;expected:string;checks:CreatorScenarioCheck[];requireMethodology:boolean}):Promise<{id:string;jobId:string;workerVersionId:string;status:'queued'}> {
+  const data=await request<{test:{id:string;jobId:string;workerVersionId:string;status:'queued'}}>(`/api/v1/creator/workers/${encodeURIComponent(workerId)}/scenario-tests`,{method:'POST',body:JSON.stringify(input)});
+  return data.test;
+}
+export async function assessCreatorScenarioTest(workerId:string,testId:string):Promise<{test:CreatorScenarioRecord;jobStatus?:string}> {
+  return request(`/api/v1/creator/workers/${encodeURIComponent(workerId)}/scenario-tests/${encodeURIComponent(testId)}/evaluate`,{method:'POST',body:'{}'});
+}

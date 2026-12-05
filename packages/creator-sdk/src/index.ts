@@ -590,3 +590,6 @@ export function parseOpenApiOperations(source: string): ImportedOperationDraft[]
   if(operations.length===0) throw new Error('OPENAPI_NO_OPERATIONS');
   return operations.slice(0,128);
 }
+
+export { validateCreatorScenario, assessCreatorScenario } from './scenarioCompliance.ts';
+export type { CreatorScenarioInput, CreatorScenarioAssessment, CreatorScenarioCheck, CreatorScenarioVerdict } from './scenarioCompliance.ts';
