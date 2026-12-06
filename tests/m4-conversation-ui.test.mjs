@@ -44,7 +44,7 @@ test('document scroll cannot be displaced by conversation autoscroll', () => {
   assert.match(css, /height: 100dvh/);
   assert.match(css, /overflow: hidden/);
   assert.match(shell, /min-h-0 min-w-0 overflow-hidden/);
-  assert.match(shell, /MainContent key=\{pathForState\(state\)\}/);
+  assert.match(shell, /MainContent key=\{mainContentKey\(state\)\}/);
   assert.match(scroll, /panel\.scrollTop = panel\.scrollHeight/);
   for (const file of ['ChatView','JobWorkspace','WorkerWorkspace','WorkflowStudio','AgentBuilder']) {
     assert.doesNotMatch(read(`apps/web/src/components/${file}.tsx`), /scrollIntoView/);

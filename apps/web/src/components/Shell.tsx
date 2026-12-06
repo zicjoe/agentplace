@@ -27,7 +27,7 @@ import { CapabilityStudio } from './CapabilityStudio';
 import { BillingUsageView } from './BillingUsageView';
 import { WEB_RUNTIME_SETTINGS } from '../platform/runtime';
 import { useRuntime } from '../platform/RuntimeProvider';
-import { pathForState } from '../platform/routing';
+import { advanceBuilderRouteIdentity, mainContentKey, type BuilderRouteIdentity } from '../platform/routing';
 import { AgentPlaceBrand } from './AgentPlaceBrand';
 
 
@@ -76,6 +76,19 @@ function NotFoundView({ path }: { path: string }) {
   );
 }
 
+/** URL identity and mounted Builder identity are deliberately different.
+ * Only the Builder that created a draft may adopt its durable route without
+ * remounting; normal draft navigation still resets all local Builder state. */
+function AgentBuilderRouteHost() {
+  const { activeCreationId } = useAppState();
+  const [identity, setIdentity] = useState<BuilderRouteIdentity>(() => ({ workerId: activeCreationId, promotionId: null, generation: 0 }));
+  const nextIdentity = advanceBuilderRouteIdentity(identity, activeCreationId);
+  if (nextIdentity !== identity) setIdentity(nextIdentity);
+  return <AgentBuilder key={nextIdentity.generation} onDraftCreated={(id) => {
+    setIdentity((current) => current.workerId === null ? { ...current, promotionId: id } : current);
+  }} />;
+}
+
 // Priority: job > routine > creator surface > discover detail > worker > conversation > view
 function MainContent() {
   const state = useAppState();
@@ -90,7 +103,7 @@ function MainContent() {
     return <RoutineWorkspace />;
   }
   if (state.activeCreatorSurface === 'agent-builder') {
-    return <AgentBuilder />;
+    return <AgentBuilderRouteHost />;
   }
   if (state.activeCreatorSurface === 'workflow-studio') {
     return <WorkflowStudio />;
@@ -227,7 +240,7 @@ export function Shell() {
 
         <RuntimeStatusBanner />
         <main id="agentplace-main" tabIndex={-1} className="flex-1 min-h-0 min-w-0 overflow-hidden">
-          <MainContent key={pathForState(state)} />
+          <MainContent key={mainContentKey(state)} />
         </main>
 
         <BottomNav />
@@ -249,7 +262,7 @@ export function Shell() {
       <div className="flex-1 min-h-0 min-w-0 flex flex-col">
         <RuntimeStatusBanner />
         <main id="agentplace-main" tabIndex={-1} className="flex-1 min-h-0 min-w-0 overflow-hidden">
-        <MainContent key={pathForState(state)} />
+        <MainContent key={mainContentKey(state)} />
         </main>
       </div>
       {state.showCreateMenu && <CreateMenu />}

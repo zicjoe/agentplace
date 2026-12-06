@@ -293,7 +293,7 @@ function draftSignature(draft: WorkerDraftData): string {
   });
 }
 
-export function AgentBuilder() {
+export function AgentBuilder({ onDraftCreated }: { onDraftCreated: (id: string) => void }) {
   const state = useAppState();
   const dispatch = useDispatch();
   const initialAsset = state.activeCreationId ? (state.creatorAssets ?? []).find((asset) => asset.id === state.activeCreationId) : undefined;
@@ -504,6 +504,9 @@ export function AgentBuilder() {
       dispatch({ type: 'ADD_CREATOR_ASSET', asset });
       // /create/worker/<id> makes reload, bookmarks and browser Back
       // recover this precise owner-scoped draft instead of a new Builder.
+      // Mark this specific handoff before routing so the pending first turn
+      // stays on the same mounted Builder rather than an empty restore view.
+      onDraftCreated(asset.id);
       dispatch({ type: 'SET_ACTIVE_CREATION', id: asset.id });
       lastPersistedDraftSignatureRef.current = draftSignature(asset.workerDraft ?? draftToSave);
       setSessionReady(true);

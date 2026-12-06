@@ -159,6 +159,31 @@ export function pathForState(state: AppState): string {
   return viewPath[state.activeView];
 }
 
+/** The Builder has its own route identity so assigning the first durable ID
+ * does not tear down the in-flight conversation. Other workspaces retain
+ * their existing path-keyed isolation. */
+export function mainContentKey(state: AppState): string {
+  const path = pathForState(state);
+  return !state.routeNotFound && state.activeCreatorSurface === 'agent-builder' &&
+    (path === '/create/worker' || path.startsWith('/create/worker/'))
+    ? '/create/worker'
+    : path;
+}
+
+export interface BuilderRouteIdentity {
+  workerId: string | null;
+  promotionId: string | null;
+  generation: number;
+}
+
+/** Preserve the mounted Builder only for its own new-to-saved handoff.
+ * Opening any other draft or returning to New creates a clean instance. */
+export function advanceBuilderRouteIdentity(current: BuilderRouteIdentity, workerId: string | null): BuilderRouteIdentity {
+  if (current.workerId === workerId) return current;
+  const promoting = current.workerId === null && workerId !== null && current.promotionId === workerId;
+  return { workerId, promotionId: null, generation: current.generation + (promoting ? 0 : 1) };
+}
+
 export function isNavigationAction(type: string): boolean {
   return [
     'SET_VIEW',

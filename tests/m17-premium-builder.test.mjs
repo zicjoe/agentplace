@@ -24,6 +24,36 @@ test('Creator draft deep links survive refresh and are not confused with a new W
   assert.match(builder, /if \(!asset\?\.workerDraft\) \{[\s\S]*setSessionReady\(false\)/);
 });
 
+test('first Worker route promotion preserves its mounted Builder; other navigation resets it', () => {
+  evaluate(`import assert from 'node:assert/strict';
+    import {routeSelectionFromPath,pathForState,mainContentKey,advanceBuilderRouteIdentity} from './apps/web/src/platform/routing.ts';
+    const fresh=routeSelectionFromPath('/create/worker');
+    const saved=routeSelectionFromPath('/create/worker/cw_new');
+    assert.equal(pathForState(saved),'/create/worker/cw_new');
+    assert.equal(mainContentKey(fresh),mainContentKey(saved));
+    assert.notEqual(mainContentKey(routeSelectionFromPath('/conversations/a')),mainContentKey(routeSelectionFromPath('/conversations/b')));
+    assert.notEqual(mainContentKey(routeSelectionFromPath('/create/workflow')),mainContentKey(routeSelectionFromPath('/create/workflow/wf_1')));
+    const initial={workerId:null,promotionId:null,generation:0};
+    const marked={...initial,promotionId:'cw_new'};
+    const adopted=advanceBuilderRouteIdentity(marked,'cw_new');
+    assert.deepEqual(adopted,{workerId:'cw_new',promotionId:null,generation:0});
+    assert.equal(advanceBuilderRouteIdentity(adopted,'cw_new'),adopted);
+    const another=advanceBuilderRouteIdentity(adopted,'cw_other');
+    assert.equal(another.generation,1);
+    const restarted=advanceBuilderRouteIdentity(adopted,null);
+    assert.equal(restarted.generation,1);
+    assert.equal(advanceBuilderRouteIdentity(initial,'cw_other').generation,1);
+    assert.equal(advanceBuilderRouteIdentity(marked,'cw_other').generation,1);
+    assert.equal(advanceBuilderRouteIdentity({...restarted,promotionId:'cw_second'},'cw_second').generation,1);
+  `);
+  const shell=read('apps/web/src/components/Shell.tsx');
+  const builder=read('apps/web/src/components/AgentBuilder.tsx');
+  assert.equal((shell.match(/MainContent key=\{mainContentKey\(state\)\}/g)??[]).length,2);
+  assert.match(shell,/return <AgentBuilderRouteHost \/>/);
+  assert.match(shell,/AgentBuilder key=\{nextIdentity.generation\} onDraftCreated=/);
+  assert.match(builder,/justCreatedIdRef.current = asset.id;[\s\S]*onDraftCreated\(asset.id\);[\s\S]*dispatch\(\{ type: 'SET_ACTIVE_CREATION', id: asset.id \}\)/);
+});
+
 test('Builder reports validated draft changes rather than solely trusting the model description', () => {
   evaluate(`import assert from 'node:assert/strict';
     import {builderDraftChangeSections} from './apps/web/src/platform/builderConversation.ts';

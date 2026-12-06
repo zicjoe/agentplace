@@ -1,3 +1,10 @@
+## 2026-12-06 — M17 Stage 2D-A: New Worker first-turn route continuity (Hotfix 2 review candidate)
+
+- Preserve the mounted Agent Builder when its own first draft receives a durable URL. Previously the path-keyed Shell remounted the Builder during the first interpretation, dropping local pending/reply state and potentially racing transcript restoration.
+- Retain explicit per-draft isolation for opening another Worker, returning to New, and navigating away. Keep durable URLs and the existing owner, version, knowledge and authority contracts unchanged.
+- Add route identity regression checks for both desktop and mobile Shell paths. Full local verification and live first-turn acceptance remain required.
+- No schema, dependency, credential or backend changes.
+
 ## 2026-12-06 — M17 Stage 2D-A: Lead knowledge request initialization correction (review candidate)
 
 - Initialize the raw and routine-normalized research request before lead Worker pinned knowledge retrieval, resolving TS2448/TS2454 in `apps/worker/src/index.ts`.
