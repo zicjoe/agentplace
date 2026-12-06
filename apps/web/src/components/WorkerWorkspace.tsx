@@ -955,7 +955,7 @@ export function WorkerWorkspace() {
                     Ask questions, give instructions, or request a comparison.
                   </p>
                   <div className="mt-5 flex flex-wrap gap-2 justify-center">
-                    {suggestedWorkerTasks(worker.id).map((prompt) => (
+                    {suggestedWorkerTasks(worker.id, worker.responsibility ?? worker.tagline).map((prompt) => (
                       <button
                         key={prompt}
                         onClick={() => {

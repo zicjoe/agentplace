@@ -12,7 +12,7 @@ import { builderProcessingDetail, type BuilderProcessingPhase } from '../platfor
 import { isBuilderConversationNearBottom, showBuilderScrollAwayStatus } from '../platform/builderScroll';
 import { CreatorScenarioStudio } from './CreatorScenarioStudio';
 import { CreatorKnowledgeLibrary } from './CreatorKnowledgeLibrary';
-import { builderLifecycleIntent, builderReadiness, knowledgeSelectionPending, type BuilderLifecycleIntent } from '../platform/builderLifecycle';
+import { builderLifecycleIntent, builderReadiness, knowledgeSelectionPending, adaptiveBuilderHint, type BuilderAdaptiveHint, type BuilderLifecycleIntent } from '../platform/builderLifecycle';
 
 // ── Draft initial state ───────────────────────────────────────────────────────
 
@@ -313,6 +313,8 @@ export function AgentBuilder({ onDraftCreated }: { onDraftCreated: (id: string) 
   const [showReleasePanel, setShowReleasePanel] = useState(false);
   const [lifecycleProposal,setLifecycleProposal]=useState<BuilderLifecycleIntent|null>(null);
   const [lifecycleNotice,setLifecycleNotice]=useState('');
+  const [adaptiveHint,setAdaptiveHint]=useState<BuilderAdaptiveHint>(null);
+  const actionMenuRef=useRef<HTMLDetailsElement>(null);
   const [reviewBusy,setReviewBusy]=useState(false);
   const reviewBusyRef=useRef(false);
   function acquireReviewOperation():boolean {
@@ -324,7 +326,7 @@ export function AgentBuilder({ onDraftCreated }: { onDraftCreated: (id: string) 
   const [focusScenario,setFocusScenario]=useState(false);
   const reviewPanelRef=useRef<HTMLDivElement>(null);
   const scenarioStudioRef=useRef<HTMLDivElement>(null);
-  useEffect(()=>{setSuggestedScenario(null);setLifecycleProposal(null);setLifecycleNotice('');},[state.activeCreationId]);
+  useEffect(()=>{setSuggestedScenario(null);setLifecycleProposal(null);setLifecycleNotice('');setAdaptiveHint(null);},[state.activeCreationId]);
   const [restoreIssue, setRestoreIssue] = useState<string | null>(null);
   const [composerNotice, setComposerNotice] = useState('');
   const [saveStatus, setSaveStatus] = useState<'unsaved' | 'saving' | 'saved' | 'error'>('unsaved');
@@ -556,6 +558,7 @@ export function AgentBuilder({ onDraftCreated }: { onDraftCreated: (id: string) 
     setShowDetailedSetup(false);
     setFailedBuilderTurn(null);
     setLifecycleProposal(null);
+    setAdaptiveHint(null);
     setLifecycleNotice('');
     setInput('');
     const userMessage:BuilderMessage={ id: uid(), role: 'user', content: text };
@@ -650,6 +653,7 @@ export function AgentBuilder({ onDraftCreated }: { onDraftCreated: (id: string) 
       // Those are reserved for the explicit user controls below in every mode.
       const explicitActionOnly = result.intent === 'TEST' || result.intent === 'SAVE_PRIVATE' || result.intent === 'PUBLISH';
       const intent = initialActionAttempt || explicitActionOnly ? 'MODIFY_DRAFT' : result.intent;
+      if(!explicitActionOnly) setAdaptiveHint(adaptiveBuilderHint({wasReady:builderReadiness(baseDraft).length===0,ready:builderReadiness(result.draft).length===0,installed:state.workers.some(worker=>worker.id===assetId),alreadyHasUpdate:hasUpdate,changed:draftSignature(baseDraft)!==draftSignature(result.draft),teaching:mode==='teach'||intent==='TEACH'}));
       if(explicitActionOnly && !initialActionAttempt) setLifecycleProposal(result.intent==='TEST'?'test':result.intent==='PUBLISH'?'public':'private');
       if(result.intent==='TEST'&&result.testScenario.trim()){
         setSuggestedScenario({scenario:result.testScenario,expected:result.testExpected.trim()||'Review the real Job output against the saved methodology.'});
@@ -667,7 +671,7 @@ export function AgentBuilder({ onDraftCreated }: { onDraftCreated: (id: string) 
       const reportedReply = `${explicitActionOnly
         ? `${result.reply}
 
-**Review the draft and use the explicit controls** below to test, start using your Worker, or review public publication. Nothing has been executed by this chat interpretation.`
+**Review the draft and use the explicit controls** in this reply or the Actions menu before proceeding. Nothing has been executed by this chat interpretation.`
         : result.reply}\n\n${changedSections.length ? `**Validated draft changes:** ${changedSections.join(', ')}.` : '**Draft configuration unchanged.**'}`;
       addBuilderMessage(reportedReply);
     } catch(value) {
@@ -813,7 +817,8 @@ Open the Job to inspect routing, evidence and the actual result. Passing this te
       dispatch({ type: 'UPDATE_CREATOR_ASSET', assetId, updates: { visibility: 'private' } });
       setStep('private-saved');
       setLifecycleProposal(null);
-      addBuilderMessage(`**${draftToSave.name}** is saved privately and added to your Workers.
+      setAdaptiveHint('activated');
+      addBuilderMessage(`**${draftToSave.name}** is ready to work. It has been added to your private workforce.
 
 Authority: ${draftToSave.authorityDefault}.
 
@@ -944,7 +949,7 @@ You can keep editing or testing this Worker from Agent Builder.`);
       </div>
     );
     // Retry controls remain tied to the latest reply. Lifecycle proposals are
-    // rendered separately from model-authored text and always require confirmation.
+    // separate validated UI within the latest reply, never model-authored controls.
     return null;
   }
 
@@ -960,7 +965,7 @@ You can keep editing or testing this Worker from Agent Builder.`);
   }
 
   function confirmPublicPublish() {
-    if (!reviewActionsAvailable || readinessMissing.length || pendingTurnRef.current || reviewBusyRef.current || input.trim()) return;
+    if (!reviewActionsAvailable || isShared || hasPrivateMethod || readinessMissing.length || pendingTurnRef.current || reviewBusyRef.current || input.trim()) return;
     if (!window.confirm('Publish this Worker publicly in Discover? Its public configuration can be copied by other users. Only proceed with content you have rights to share. Private methodology and selected knowledge are blocked in this guided flow. Publishing is not safety certification and grants no wallet authority.')) return;
     void handlePublish();
   }
@@ -989,6 +994,7 @@ You can keep editing or testing this Worker from Agent Builder.`);
       dispatch({type:'UPDATE_WORKER',workerId:worker.id,updates:worker});
       setLifecycleProposal(null);setStep(isShared?'public-saved':'private-saved');
       addBuilderMessage(`**${worker.name}** now uses installed version ${worker.version??'returned by the service'}. Existing Jobs keep their pinned versions. You can give it a new assignment from its workspace.`);
+      setAdaptiveHint('activated');
     }catch(error){setLifecycleNotice(error instanceof Error?error.message:'Could not update installed Worker. Review the current version before retrying.');}
     finally{pendingTurnRef.current=false;setIsStreaming(false);}
   }
@@ -1000,23 +1006,53 @@ You can keep editing or testing this Worker from Agent Builder.`);
     setFocusScenario(true);
   }
 
-  const lifecycleCard=reviewActionsAvailable&&latestBuilderMessageId&&!input.trim()?(
-    <section aria-label="Worker lifecycle and next steps" className="max-w-2xl border border-border rounded-2xl bg-panel p-4 space-y-3">
-      <div><p className="text-xs font-semibold text-text">{lifecycleProposal==='test'?'Review a test':lifecycleProposal==='public'?'Review public sharing':lifecycleProposal==='update'?'Review installed version':lifecycleProposal==='private'?'Start using your Worker':'Your Worker · next steps'}</p>
-        <p className="text-xs text-text-muted mt-1">{readinessMissing.length?`Before activation, define ${readinessMissing.join(', ')}.`:canOpenWorker?`Installed ${installedWorker?.version??'Worker'}${hasUpdate?' · changes or a newer release available':''}.`:'Draft has the basic configuration for review. This is not a safety certification.'} {testJobId?'A sandbox test was started; inspect its actual result.':'Scenario testing is available before activation.'}</p></div>
-      {lifecycleProposal==='private'&&!canOpenWorker&&<div className="rounded-xl border border-border-dim p-3 text-xs text-text-sub space-y-1"><p className="font-medium text-text">{draft.name}</p><p>{draft.jobContract}</p><p>{draft.authorityDefault} · Private visibility · {hasDraftChanges?'New immutable release required':'Existing release'}</p><p className="text-text-muted">Testing is optional for private use; this does not grant wallet authority.</p></div>}
-      {lifecycleProposal==='public'&&<p className="text-xs text-text-sub">Public configuration can be copied. {hasPrivateMethod?'This draft includes private methodology; use a separate public-safe Worker instead.':'Review source rights before publishing. Paid listing setup and protected public methodology are not part of this guided flow.'}</p>}
-      {lifecycleNotice&&<p role="status" className="text-xs text-danger">{lifecycleNotice}</p>}
-      <div className="flex flex-wrap gap-2">
-        {canOpenWorker?<button type="button" onClick={giveCreatedWorkerWork} className="rounded-xl bg-primary text-white px-3 py-2 text-xs font-semibold">Give work →</button>:!isShared&&<button type="button" disabled={Boolean(readinessMissing.length)} onClick={()=>{if(lifecycleProposal==='private')confirmPrivateInstall();else setLifecycleProposal('private');}} className="rounded-xl bg-primary text-white px-3 py-2 text-xs font-semibold disabled:opacity-40">{lifecycleProposal==='private'?'Confirm private installation':'Start using privately'}</button>}
-        <button type="button" onClick={showLifecycleTest} className="rounded-xl border border-border px-3 py-2 text-xs text-text-sub">Review scenario test</button>
-        {canOpenWorker&&(hasUpdate||lifecycleProposal==='update')&&<button type="button" disabled={Boolean(readinessMissing.length)} onClick={()=>void confirmInstalledUpdate()} className="rounded-xl border border-border px-3 py-2 text-xs text-text-sub disabled:opacity-40">Review & update installed Worker</button>}
-        {!isShared&&(lifecycleProposal==='public'?<button type="button" disabled={Boolean(readinessMissing.length)||hasPrivateMethod} onClick={confirmPublicPublish} className="rounded-xl border border-border px-3 py-2 text-xs text-text-sub disabled:opacity-40">Confirm public publication</button>:<button type="button" onClick={()=>setLifecycleProposal('public')} className="rounded-xl border border-border px-3 py-2 text-xs text-text-sub">Explore public sharing</button>)}
-        <button type="button" onClick={openReleaseReview} className="rounded-xl border border-border px-3 py-2 text-xs text-text-sub">Review draft & knowledge</button>
+  function requestLifecycle(intent:BuilderLifecycleIntent){
+    if(!reviewActionsAvailable)return;
+    if(actionMenuRef.current)actionMenuRef.current.open=false;
+    const commands:Record<BuilderLifecycleIntent,string>={private:'Use privately',test:'Test my Worker',public:'Publish to Discover',update:'Update my Worker',options:'What is next?'};
+    submitBuilderBrief(commands[intent]);
+  }
+
+  function reviewFromMenu(){
+    if(actionMenuRef.current)actionMenuRef.current.open=false;
+    openReleaseReview();
+  }
+
+  function dismissLifecycle(){setLifecycleProposal(null);setAdaptiveHint(null);}
+
+  function lifecycleActionsFor(messageId:string){
+    if(!reviewActionsAvailable||messageId!==latestBuilderMessageId||messages.at(-1)?.id!==messageId)return null;
+    const proposal=lifecycleProposal;
+    const chip='rounded-full border border-border px-3 py-1.5 text-xs font-medium text-text-sub hover:bg-panel-raised';
+    const primary='rounded-xl bg-primary text-white px-3 py-2 text-xs font-semibold disabled:opacity-40';
+    if(!proposal&&!adaptiveHint)return null;
+    if(!proposal||proposal==='options')return (
+      <div data-builder-adaptive-hint className="mt-3 space-y-2">
+        {canOpenWorker&&hasUpdate&&(adaptiveHint==='improvements'||proposal==='options')?<>
+          <p className="text-xs text-text-muted">Your active Worker still uses {installedWorker?.version??'its installed release'}. These improvements have not been applied.</p>
+          <div className="flex flex-wrap gap-2"><button type="button" className={chip} onClick={()=>requestLifecycle('update')}>Review improvements</button><button type="button" className={chip} onClick={dismissLifecycle}>Keep refining</button></div>
+        </>:canOpenWorker?<>
+          <p className="text-xs text-text-muted">{adaptiveHint==='activated'?'Give your Worker its first or next assignment.':'Your Worker is installed.'} No wallet authority is granted by installation.</p>
+          <div className="flex flex-wrap gap-2"><button type="button" className={primary} onClick={giveCreatedWorkerWork}>Give work →</button><button type="button" className={chip} onClick={dismissLifecycle}>Keep refining</button></div>
+        </>:readinessMissing.length?<p className="text-xs text-text-muted">Before activation, define {readinessMissing.join(', ')}.</p>:<>
+          <p className="text-xs text-text-muted">Your Worker has the basic configuration for review. Testing is available; this is not a safety certification.</p>
+          <div className="flex flex-wrap gap-2"><button type="button" className={chip} onClick={()=>requestLifecycle('test')}>Test Worker</button>{!isShared&&<button type="button" className={chip} onClick={()=>requestLifecycle('private')}>Activate Worker</button>}<button type="button" className={chip} onClick={dismissLifecycle}>Keep refining</button></div>
+        </>}
       </div>
-      <p className="text-[11px] text-text-dim">Keep refining in chat whenever you want. No action starts from a conversation message alone.</p>
-    </section>
-  ):null;
+    );
+    return (
+      <section aria-label="Worker lifecycle and next steps" data-builder-lifecycle-review className="mt-3 rounded-xl border border-border bg-panel p-3 space-y-3">
+        <div><p className="text-sm font-semibold text-text">{proposal==='private'?`Activate ${draft.name}`:proposal==='update'?'Review improvements':proposal==='public'?'Publish to Discover':'Test Worker'}</p>
+          {readinessMissing.length>0&&<p className="text-xs text-text-muted mt-1">Before proceeding, define {readinessMissing.join(', ')}.</p>}</div>
+        {proposal==='private'&&<><p className="text-xs text-text-sub">{draft.jobContract}</p><p className="text-xs text-text-muted">{canOpenWorker?'Already installed.':isShared?'Already shared. Install from its listing.':`Private · No wallet authority · ${hasDraftChanges?'New immutable release required':'Existing release'}. Testing is optional for private use.`}</p>
+          {canOpenWorker?<button type="button" className={primary} onClick={giveCreatedWorkerWork}>Give an assignment</button>:!isShared&&<button type="button" className={primary} disabled={Boolean(readinessMissing.length)} onClick={confirmPrivateInstall}>Activate {draft.name}</button>}</>}
+        {proposal==='update'&&<><p className="text-xs text-text-muted">{canOpenWorker?`Installed ${installedWorker?.version??'release'}. ${hasUpdate?'Review changes before applying them.':'No newer configuration detected.'} Existing Jobs retain their pinned versions.`:'Activate this Worker privately before updating it.'}</p>{canOpenWorker&&hasUpdate&&<button type="button" className={primary} disabled={Boolean(readinessMissing.length)} onClick={()=>void confirmInstalledUpdate()}>Apply improvements</button>}</>}
+        {proposal==='test'&&<><p className="text-xs text-text-muted">Review the scenario and expected result. No paid Job starts until you explicitly confirm the test.</p><button type="button" className={primary} disabled={Boolean(readinessMissing.length)} onClick={showLifecycleTest}>Review scenario</button></>}
+        {proposal==='public'&&<><p className="text-xs text-text-sub">{isShared?'This Worker is already shared.':hasPrivateMethod?'This draft includes private methodology; create a separate public-safe Worker. Existing public forking can copy configuration.':'Public configuration can be copied. Review source rights before publishing. Protected public methodology and paid listing setup are not part of this guided flow.'}</p>{!isShared&&<button type="button" className={primary} disabled={Boolean(readinessMissing.length)||hasPrivateMethod} onClick={confirmPublicPublish}>Confirm public publication</button>}</>}
+        <div className="flex flex-wrap gap-2"><button type="button" className={chip} onClick={openReleaseReview}>Review Worker</button><button type="button" className={chip} onClick={dismissLifecycle}>Cancel</button></div>
+      </section>
+    );
+  }
 
   const ChatPanel = (
     <div className="flex flex-col h-full">
@@ -1026,12 +1062,22 @@ You can keep editing or testing this Worker from Agent Builder.`);
           <p className="text-base font-semibold text-text truncate">{draft.name && draft.name !== 'Untitled Creator Worker' ? draft.name : 'Create a Worker'}</p>
           <p className="text-xs text-text-muted hidden sm:block">One conversation · shape, teach, refine</p>
           <p className={`text-[11px] mt-0.5 ${isStreaming?'text-primary':saveStatus==='error'?'text-danger':'text-text-dim'}`}>
-            {isStreaming ? 'Private Worker draft' : input.trim() ? 'Unsent input — not saved yet' : saveStatus==='error' ? 'Could not save conversation — retry' : saveStatus==='saving' ? 'Saving conversation…' : saveStatus==='saved' ? 'Conversation saved' : savedAssetId ? 'Draft not yet synchronized' : 'A private draft is created only when you send your first message'}
+            {isStreaming ? 'Private Worker draft' : input.trim() ? 'Unsent input — not saved yet' : saveStatus==='error' ? 'Could not save conversation — retry' : saveStatus==='saving' ? 'Saving conversation…' : saveStatus==='saved' ? (canOpenWorker?`Installed ${installedWorker?.version??'Worker'}${hasUpdate?' · Unapplied changes':''} · Saved`:isShared?'Shared Worker · Saved':'Private draft · Saved') : savedAssetId ? 'Draft not yet synchronized' : 'A private draft is created only when you send your first message'}
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {saveStatus==='error' && savedAssetId && <button type="button" onClick={retrySavingSession} className="text-xs text-danger border border-danger/30 rounded-lg px-2 py-1.5">Retry save</button>}
-          <button type="button" disabled={!reviewActionsAvailable} onClick={openReleaseReview} className="rounded-xl bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary-hover disabled:opacity-40">Review & test</button>
+          {savedAssetId&&<details ref={actionMenuRef} className="relative" onKeyDown={event=>{if(event.key==='Escape'&&actionMenuRef.current){actionMenuRef.current.open=false;actionMenuRef.current.querySelector('summary')?.focus();}}}>
+            <summary className="cursor-pointer list-none rounded-xl border border-border px-3 py-2 text-xs font-semibold text-text hover:bg-panel-raised">Actions <span aria-hidden="true">⌄</span></summary>
+            <div className="absolute right-0 top-full mt-2 z-30 w-56 max-w-[80vw] max-h-[50vh] overflow-y-auto rounded-xl border border-border bg-panel p-1.5 shadow-xl" aria-label="Worker actions">
+              {canOpenWorker?<button type="button" disabled={!reviewActionsAvailable} onClick={()=>{if(actionMenuRef.current)actionMenuRef.current.open=false;void giveCreatedWorkerWork();}} className="w-full text-left rounded-lg px-3 py-2 text-xs hover:bg-panel-raised disabled:opacity-40">Give an assignment</button>:!isShared&&<button type="button" disabled={!reviewActionsAvailable} onClick={()=>requestLifecycle('private')} className="w-full text-left rounded-lg px-3 py-2 text-xs hover:bg-panel-raised disabled:opacity-40">Activate Worker</button>}
+              {canOpenWorker&&hasUpdate&&<button type="button" disabled={!reviewActionsAvailable} onClick={()=>requestLifecycle('update')} className="w-full text-left rounded-lg px-3 py-2 text-xs hover:bg-panel-raised disabled:opacity-40">Review improvements</button>}
+              <button type="button" disabled={!reviewActionsAvailable} onClick={()=>requestLifecycle('test')} className="w-full text-left rounded-lg px-3 py-2 text-xs hover:bg-panel-raised disabled:opacity-40">Test Worker</button>
+              <button type="button" disabled={!reviewActionsAvailable} onClick={reviewFromMenu} className="w-full text-left rounded-lg px-3 py-2 text-xs hover:bg-panel-raised disabled:opacity-40">Review Worker & knowledge</button>
+              {!isShared&&<button type="button" disabled={!reviewActionsAvailable} onClick={()=>requestLifecycle('public')} className="w-full text-left rounded-lg px-3 py-2 text-xs hover:bg-panel-raised disabled:opacity-40">Publish to Discover</button>}
+              {!reviewActionsAvailable&&<p className="px-3 py-2 text-[11px] text-text-muted">Finish the current instruction or restore the saved draft first.</p>}
+            </div>
+          </details>}
           <button onClick={closeSurface} className="text-text-muted hover:text-text p-2 rounded-lg transition-colors" aria-label="Close Builder">
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
@@ -1069,6 +1115,7 @@ You can keep editing or testing this Worker from Agent Builder.`);
                   <div className="shrink-0 w-8 h-8 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-[10px] font-bold text-primary" aria-hidden="true">AP</div>
                   <div className="min-w-0 rounded-2xl px-4 py-3 text-sm leading-[1.8] bg-panel-raised/60 border border-border-dim text-text-sub rounded-tl-md">
                     <ResearchMarkdown text={message.content} />
+                    {lifecycleActionsFor(message.id)}
                   </div>
                 </div>
               )}
@@ -1076,7 +1123,7 @@ You can keep editing or testing this Worker from Agent Builder.`);
             </div>
           </div>
         ))}
-        {lifecycleCard}
+        {lifecycleNotice&&<p role="status" className="text-xs text-danger">{lifecycleNotice}</p>}
         {showTemplateLibrary && (
           <div className="max-w-2xl w-full mx-auto border border-border rounded-xl bg-panel p-3" role="group" aria-label="Editable Worker templates">
             <p className="text-xs font-semibold text-text mb-1">Choose an editable starting point</p>
@@ -1156,7 +1203,7 @@ You can keep editing or testing this Worker from Agent Builder.`);
           </div>
           <p id="creator-builder-input-limit" role={input.length > CREATOR_BUILDER_MESSAGE_LIMIT ? 'alert' : undefined} className={`mt-2 text-xs ${input.length > CREATOR_BUILDER_MESSAGE_LIMIT ? 'text-red-400' : 'text-text-dim'}`}>
             {input.length.toLocaleString()} / {CREATOR_BUILDER_MESSAGE_LIMIT.toLocaleString()} characters · Shift+Enter for a new line.
-            {input.length > CREATOR_BUILDER_MESSAGE_LIMIT ? ' Your text has not been cut or sent. Save the Worker draft, then upload a .txt or .md reference through Review & test → Private Knowledge, or copy the full text before leaving.' : input.length > 4000 ? ' Detailed instructions are welcome; the current per-message limit still applies.' : ''}
+            {input.length > CREATOR_BUILDER_MESSAGE_LIMIT ? ' Your text has not been cut or sent. Save the Worker draft, then upload a .txt or .md reference through Actions → Review Worker & knowledge → Private Knowledge, or copy the full text before leaving.' : input.length > 4000 ? ' Detailed instructions are welcome; the current per-message limit still applies.' : ''}
           </p>
           {input.length > CREATOR_BUILDER_MESSAGE_LIMIT && (
             <button type="button" onClick={() => { void copyCompleteInput(); }} className="mt-2 px-3 py-1.5 text-xs rounded-lg border border-border hover:bg-panel-raised">Copy full unsent text</button>
@@ -1189,6 +1236,11 @@ You can keep editing or testing this Worker from Agent Builder.`);
           {testJobId && <button type="button" onClick={() => dispatch({type: 'SET_ACTIVE_JOB', id:testJobId})} className="rounded-xl border border-border px-3 py-2 text-xs text-text-sub">Open test Job</button>}
         </div>
         <p className="text-[11px] leading-relaxed text-text-muted">Testing, private installation and publication are separate explicit actions. Existing financial safety gates remain in force. {hasPrivateMethod?'Public sharing of private methodology is not enabled in this guided flow.':''}</p>
+        {Boolean(initialAsset?.versionHistory?.length)&&<details className="rounded-xl border border-border-dim bg-panel p-3">
+          <summary className="cursor-pointer text-xs font-medium text-text">Version history</summary>
+          <ul className="mt-2 space-y-1.5 text-xs text-text-sub">{initialAsset?.versionHistory?.map(version=><li key={version.versionId} className="flex flex-wrap items-center gap-2"><span>Version {version.version}</span>{version.versionId===installedWorker?.versionId&&<span className="text-accent">Installed</span>}</li>)}</ul>
+          <p className="mt-2 text-[11px] text-text-muted">Existing Jobs retain their original release.</p>
+        </details>}
         {savedAssetId && <CreatorKnowledgeLibrary workerId={savedAssetId} disabled={isStreaming||reviewBusy||!sessionReady||Boolean(failedInitialBrief)||Boolean(failedBuilderTurn)} acquireOperation={acquireReviewOperation} releaseOperation={releaseReviewOperation} onRelease={async()=>{
           // Release is deliberately explicit even when the Builder draft itself
           // did not change. Existing installed version is never auto-updated.

@@ -587,3 +587,8 @@
 - Supporting Workers now make independent attributed read-only research calls; lead synthesis consumes preserved specialist output with source/evidence caveats. The Job Team view displays executed, failed, and budget-skipped steps separately.
 - Preserved model/daily cost caps, active task lease renewal, durable Job report continuity and fail-closed authority boundaries. The normal Manager default allows one supporting Worker plus lead synthesis; higher model-call allowance is an explicit operator cost decision.
 - No Telegraph/x402 changes. No new financial execution/authority path. Production acceptance is required before freezing M14.
+
+## M17 Stage 2D-A.2 — Adaptive Builder review candidate
+
+- Replace detached lifecycle panel with latest-reply contextual review, transition-based hints and persistent Actions menu. Preserve confirmations and pinned releases; use fixed domain-based first-task suggestions for custom Workers.
+- Stage 2D-A.1 historical verifier updated for renamed controls; no safety assertion removed. Production acceptance pending.
