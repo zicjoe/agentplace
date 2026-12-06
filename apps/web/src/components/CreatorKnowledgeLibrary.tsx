@@ -6,7 +6,7 @@ const DEFAULT:KnowledgeLibrary={documents:[],latestVersionId:null,releasedDocume
 
 /** Owner-facing knowledge controls inside the existing Builder Review & Test.
  * Upload, selection and release are distinct explicit actions. */
-export function CreatorKnowledgeLibrary({workerId,onRelease}:{workerId:string;onRelease:()=>Promise<void>}){
+export function CreatorKnowledgeLibrary({workerId,onRelease,disabled=false,acquireOperation,releaseOperation}:{workerId:string;onRelease:()=>Promise<void>;disabled?:boolean;acquireOperation?:()=>boolean;releaseOperation?:()=>void}){
   const [library,setLibrary]=useState<KnowledgeLibrary>(DEFAULT);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState('');
@@ -22,6 +22,7 @@ export function CreatorKnowledgeLibrary({workerId,onRelease}:{workerId:string;on
     if(!file)return;
     if(!/\.(txt|md)$/i.test(file.name)){setNotice('Only .txt and .md are accepted in Stage 2D-A. PDF/DOCX extraction is not enabled.');return;}
     if(!file.size||file.size>MAX_BYTES){setNotice('Maximum supported text document size is 128 KiB. No content was uploaded.');return;}
+    if(disabled||busy||(acquireOperation&&!acquireOperation()))return;
     setBusy(true);setNotice('');
     try{
       const buffer=await file.arrayBuffer();
@@ -29,31 +30,34 @@ export function CreatorKnowledgeLibrary({workerId,onRelease}:{workerId:string;on
       await uploadCreatorKnowledge(workerId,file.name,content);
       await refresh();setNotice('Document saved privately. Select it for a future release; nothing changed in your installed Worker.');
     }catch(error){setNotice(error instanceof Error?error.message:'Upload failed without saving.');}
-    finally{setBusy(false);if(inputRef.current)inputRef.current.value='';}
+    finally{releaseOperation?.();setBusy(false);if(inputRef.current)inputRef.current.value='';}
   }
   async function toggle(documentId:string,selected:boolean){
     const next=selected?selectedIds.filter(id=>id!==documentId):[...selectedIds,documentId];
     if(next.length>8){setNotice('Select at most eight private documents per release.');return;}
+    if(disabled||busy||(acquireOperation&&!acquireOperation()))return;
     setBusy(true);setNotice('');
     try{setLibrary(await selectCreatorKnowledge(workerId,next));setNotice('Selection staged. Release a new version to make it available at runtime.');}
     catch(error){setNotice(error instanceof Error?error.message:'Could not update selection.');}
-    finally{setBusy(false);}
+    finally{releaseOperation?.();setBusy(false);}
   }
   async function showPreview(documentId:string){
     if(preview?.documentId===documentId){setPreview(null);return;}
+    if(disabled||busy||(acquireOperation&&!acquireOperation()))return;
     setBusy(true);setNotice('');
     try{const result=await previewCreatorKnowledge(workerId,documentId);setPreview({documentId:result.documentId,text:result.preview,truncated:result.truncated});}
     catch(error){setNotice(error instanceof Error?error.message:'Cannot preview this document.');}
-    finally{setBusy(false);}
+    finally{releaseOperation?.();setBusy(false);}
   }
   async function release(){
     if(!needsRelease)return;
+    if(disabled||busy||(acquireOperation&&!acquireOperation()))return;
     setBusy(true);setNotice('');
     try{await onRelease();await refresh();setNotice('New Worker version released with the selected knowledge. Installed Workers keep their old version until explicitly updated.');}
     catch(error){setNotice(error instanceof Error?error.message:'Could not release a new version.');}
-    finally{setBusy(false);}
+    finally{releaseOperation?.();setBusy(false);}
   }
-  return <section className="rounded-2xl border border-border bg-panel p-4 space-y-3" aria-label="Private Knowledge Library">
+  return <fieldset disabled={disabled} className="rounded-2xl border border-border bg-panel p-4 space-y-3" aria-label="Private Knowledge Library">
     <div className="flex items-start justify-between gap-3">
       <div><h3 className="font-semibold text-sm text-text">Private Knowledge</h3>
         <p className="text-xs text-text-muted mt-1 leading-relaxed">Upload references for this Worker. Files remain private, and only explicitly selected documents are included in a newly released version.</p></div>
@@ -78,5 +82,5 @@ export function CreatorKnowledgeLibrary({workerId,onRelease}:{workerId:string;on
     </div>
     {notice&&<p role="status" className="text-xs text-text-sub break-words">{notice}</p>}
     <p className="text-[11px] text-text-dim leading-relaxed">Text/Markdown only for now. Do not upload private keys, recovery phrases, credentials, or sensitive documents: deletion controls are not available in this stage. Uploaded text is private database content, not end-to-end encrypted. Nothing here installs a Worker, enables trading, starts a Routine, or grants wallet authority. Public marketplace jobs cannot read private creator uploads.</p>
-  </section>;
+  </fieldset>;
 }

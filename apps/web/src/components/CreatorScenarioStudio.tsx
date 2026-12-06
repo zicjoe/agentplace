@@ -10,6 +10,9 @@ interface Props {
   onOpenJob: (jobId: string) => void;
   suggested?: {scenario:string;expected:string} | null;
   onAcceptSuggestion: () => void;
+  disabled?:boolean;
+  acquireOperation?:()=>boolean;
+  releaseOperation?:()=>void;
 }
 function parseChecks(need:string,avoid:string):CreatorScenarioCheck[]{
   return [
@@ -31,7 +34,7 @@ function readCode(value:string,label:string):string{
   if(!codeRe.test(trimmed))throw new Error(`${label} must be an uppercase code such as CRITICAL, INCONCLUSIVE, or NO_CONFIRMED_DEPEG.`);
   return trimmed;
 }
-export function CreatorScenarioStudio({workerId,prepareWorkerVersion,onOpenJob,suggested,onAcceptSuggestion}:Props){
+export function CreatorScenarioStudio({workerId,prepareWorkerVersion,onOpenJob,suggested,onAcceptSuggestion,disabled=false,acquireOperation,releaseOperation}:Props){
   const [scenario,setScenario]=useState('');
   const [expected,setExpected]=useState('');
   const [need,setNeed]=useState('');
@@ -83,6 +86,7 @@ export function CreatorScenarioStudio({workerId,prepareWorkerVersion,onOpenJob,s
     }
     let typed:{facts:CreatorScenarioFact[];assertions:CreatorScenarioAssertion[]};
     try{typed=makeAdvanced();}catch(err){setError(err instanceof Error?err.message:'Invalid advanced check.');return;}
+    if(disabled||(acquireOperation&&!acquireOperation()))return;
     pendingRef.current=true;setBusy(true);setError('');setJobStatus('');
     try{
       await prepareWorkerVersion();
@@ -90,17 +94,17 @@ export function CreatorScenarioStudio({workerId,prepareWorkerVersion,onOpenJob,s
       setTests(await fetchCreatorScenarioTests(workerId));
       setJobStatus('Scenario Job queued. Open the real Job for the complete answer, then evaluate its observed output after completion.');
     }catch(err){setError(err instanceof Error?err.message:'Could not start scenario test.');}
-    finally{pendingRef.current=false;setBusy(false);}
+    finally{pendingRef.current=false;releaseOperation?.();setBusy(false);}
   }
   async function evaluate(item:CreatorScenarioRecord){
-    if(busy)return;
+    if(busy||disabled||(acquireOperation&&!acquireOperation()))return;
     setBusy(true);setError('');
     try{
       const response=await assessCreatorScenarioTest(workerId,item.id);
       setTests((existing)=>existing.map((current)=>current.id===response.test.id?response.test:current));
       setJobStatus(response.jobStatus?`Job status: ${response.jobStatus}. The assessment will remain queued until the Job finishes.`:'Scenario evaluation refreshed.');
     }catch(err){setError(err instanceof Error?err.message:'Could not evaluate this Job.');}
-    finally{setBusy(false);}
+    finally{releaseOperation?.();setBusy(false);}
   }
   const suites=new Map<string,{name:string;version:string;total:number;passed:number;failed:number;inconclusive:number;queued:number}>();
   for(const item of tests){
@@ -110,7 +114,7 @@ export function CreatorScenarioStudio({workerId,prepareWorkerVersion,onOpenJob,s
     existing.total+=1;existing[item.status]+=1;suites.set(groupKey,existing);
   }
   return (
-    <section className="rounded-2xl border border-border bg-panel p-4 space-y-3" aria-label="Scenario testing studio">
+    <fieldset disabled={disabled} className="rounded-2xl border border-border bg-panel p-4 space-y-3" aria-label="Scenario testing studio">
       <div>
         <h4 className="text-sm font-semibold text-text">Scenario Test Studio</h4>
         <p className="mt-1 text-xs leading-relaxed text-text-sub">Run a read-only research Job against a saved Worker version. Text checks and optional typed decision observations never certify semantic correctness, financial safety, or full methodology compliance.</p>
@@ -205,6 +209,6 @@ export function CreatorScenarioStudio({workerId,prepareWorkerVersion,onOpenJob,s
           </div>
         ))}
       </div>
-    </section>
+    </fieldset>
   );
 }

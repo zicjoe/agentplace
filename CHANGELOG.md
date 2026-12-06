@@ -1,4 +1,15 @@
+## v0.17.0 — M17 Stage 2D-A.1 Hotfix 1 (review candidate)
+
+- Restore the existing document-scroll isolation contract by revealing Scenario Studio within its own review panel only. Preserve the mobile Draft transition and explicit testing confirmation.
+- Add panel scrolling regression coverage without changing the original M4 test. No dependency, migration, authority or backend changes. Full local and browser acceptance remain required.
+
 ## 2026-12-06 — M17 Stage 2D-A: New Worker first-turn route continuity (Hotfix 2 review candidate)
+
+## v0.17.0 — M17 Stage 2D-A.1 (review candidate)
+
+- Conversation-first lifecycle review, private install and explicit version updates; existing Scenario Studio and knowledge release remain separate.
+- Public-sharing review exposes current private-methodology/forking limitations; no new payment or authority functionality.
+- Added lifecycle regression tests and milestone verifier. Production acceptance pending.
 
 - Preserve the mounted Agent Builder when its own first draft receives a durable URL. Previously the path-keyed Shell remounted the Builder during the first interpretation, dropping local pending/reply state and potentially racing transcript restoration.
 - Retain explicit per-draft isolation for opening another Worker, returning to New, and navigating away. Keep durable URLs and the existing owner, version, knowledge and authority contracts unchanged.
