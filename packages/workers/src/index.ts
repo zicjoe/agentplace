@@ -1,3 +1,4 @@
+import { retrieveCreatorKnowledge, creatorKnowledgePrompt, knowledgeManifest, type RetrievedKnowledge, type KnowledgeCandidate } from '@agent-place/creator-sdk/knowledge';
 import { randomUUID } from 'node:crypto';
 import { getDatabasePool } from '@agent-place/db';
 import { parsePinnedWorkerExpertise, assessJobWorkerMethodology, type PinnedWorkerExpertise, type CompletedResearchRunMethodology, type JobWorkerMethodologyResult } from './expertiseRuntime.js';
@@ -207,3 +208,29 @@ export async function getJobMethodologyProvenance(ownerUserId:string,jobId:strin
   },completed,['COMPLETED','FAILED_FINAL','BLOCKED'].includes(row.job_status)));
 }
 export type {JobWorkerMethodologyResult} from './expertiseRuntime.js';
+
+
+/** Owner-only, release-pinned knowledge. An untrusted upload never becomes global
+ * instructions or executes under a public marketplace Worker on behalf of a hirer.
+ * Each row must match Job owner + lead/support identity + immutable version + hash.
+ */
+export async function getJobPinnedWorkerKnowledge(ownerUserId:string,jobId:string,workerId:string,workerVersionId:string,query:string):Promise<RetrievedKnowledge>{
+  const exists=await getDatabasePool().query<{id:string}>(`SELECT jw.worker_version_id AS id
+    FROM job j JOIN job_worker jw ON jw.job_id=j.id AND jw.owner_user_id=j.owner_user_id
+    JOIN worker_version v ON v.id=jw.worker_version_id AND v.worker_definition_id=jw.worker_id
+    WHERE j.owner_user_id=$1 AND j.id=$2 AND jw.worker_id=$3 AND jw.worker_version_id=$4`,[ownerUserId,jobId,workerId,workerVersionId]);
+  if(exists.rows.length!==1)throw new Error('WORKER_KNOWLEDGE_VERSION_NOT_PINNED');
+  const results=await getDatabasePool().query<{
+    document_id:string;filename:string;content_sha256:string;ordinal:number;content:string;chunk_sha256:string;
+  }>(`SELECT d.id AS document_id,d.filename,d.content_sha256,ch.ordinal,ch.content,ch.content_sha256 AS chunk_sha256
+    FROM creator_knowledge_version_binding b
+    JOIN worker_version v ON v.id=b.worker_version_id AND v.worker_definition_id=$3
+    JOIN worker_definition wd ON wd.id=v.worker_definition_id AND wd.creator_user_id=$1 AND wd.publication_status IN ('private','draft')
+    JOIN creator_knowledge_document d ON d.id=b.document_id AND d.worker_definition_id=wd.id AND d.owner_user_id=$1 AND d.content_sha256=b.content_sha256
+    JOIN creator_knowledge_chunk ch ON ch.document_id=d.id
+    WHERE b.worker_version_id=$2
+    ORDER BY d.id,ch.ordinal`,[ownerUserId,workerVersionId,workerId]);
+  const candidates:KnowledgeCandidate[]=results.rows.map(row=>({documentId:row.document_id,documentName:row.filename,documentHash:row.content_sha256,ordinal:row.ordinal,text:row.content,sha256:row.chunk_sha256}));
+  return retrieveCreatorKnowledge(workerVersionId,query,candidates);
+}
+export {creatorKnowledgePrompt,knowledgeManifest};

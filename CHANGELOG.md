@@ -1,3 +1,16 @@
+## 2026-12-06 — M17 Stage 2D-A: Lead knowledge request initialization correction (review candidate)
+
+- Initialize the raw and routine-normalized research request before lead Worker pinned knowledge retrieval, resolving TS2448/TS2454 in `apps/worker/src/index.ts`.
+- Add a focused source-order regression test. Preserve pinned version, ownership, retrieval bounds, routine normalization and all authority boundaries. No dependency, schema or deployment configuration changes.
+- Full workspace `pnpm check` and production acceptance remain required.
+
+## 2026-12-05 — M17 Stage 2D-A: Owner-private knowledge ingestion and pinned retrieval (review candidate)
+
+- Add a read-only private TXT/Markdown knowledge library within the existing Creator Builder Review & Test; explicit selection and new-version release are independent of upload, installation and publication.
+- Store SHA-256-checked ordered text excerpts with owner/Worker scoping and immutable version selection snapshots (`0029_creator_private_knowledge.sql`).
+- Retrieve bounded lexical matches only from exact Job-pinned, owner-private Worker versions; add untrusted source labels, redacted completed-model manifests and Job Activity provenance without granting authority.
+- Add owner-only preview, input limits, source-boundary regression tests, and a 2D-A milestone verifier. PDF/DOCX, deletion, semantic retrieval and automatic teaching remain unimplemented.
+
 ## 2026-12-05 — M17 Stage 2C-C Advanced Observable Decision & Threshold Checks (review candidate)
 
 - Add optional typed decision checks, independent synthetic numerical-threshold calculation and Worker-reported metric comparison, declared exception/evidence-status checks, bounded observation footer parsing, and private version-grouped suite history in existing Scenario Test Studio.

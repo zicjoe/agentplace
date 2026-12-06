@@ -290,9 +290,17 @@ export async function createNewWorkerVersion(ownerUserId:string,definitionId:str
   const draft=validateCreatorWorkerDraft(input); const current=await getDatabasePool().query<{version:string}>(`SELECT v.version FROM worker_definition d JOIN LATERAL(SELECT version FROM worker_version WHERE worker_definition_id=d.id AND retired_at IS NULL ORDER BY released_at DESC LIMIT 1)v ON true WHERE d.id=$1 AND d.creator_user_id=$2`,[definitionId,ownerUserId]);
   const worker=current.rows[0]; if(!worker)throw new Error('CREATOR_WORKER_NOT_FOUND'); const version=nextVersion(worker.version); const versionId=id('cwv');
   await withTransaction(async(client)=>{
+    // Serialize selection changes against release snapshot; the existing
+    // creator version flow already chooses its version outside the lock.
+    await client.query(`SELECT id FROM worker_definition WHERE id=$1 AND creator_user_id=$2 FOR UPDATE`,[definitionId,ownerUserId]);
     await client.query(`INSERT INTO worker_version(id,worker_definition_id,version,instructions,default_autonomy,capability_requirements) VALUES($1,$2,$3,$4,'research-recommend',$5::jsonb)`,[versionId,definitionId,version,JSON.stringify({method:draft.method,expertise:draft.expertise??[],collaborators:draft.collaborators??[],networks:draft.networks}),JSON.stringify(draft.capabilityRequirements)]);
     await client.query(`INSERT INTO job_contract(worker_version_id,mission,responsibilities,anti_jobs,expected_outputs,success_conditions,default_approval_boundary,default_capability_requirements) VALUES($1,$2,$3::jsonb,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8::jsonb)`,[versionId,draft.mission,JSON.stringify(draft.responsibilities),JSON.stringify(draft.antiJobs),JSON.stringify(draft.expectedOutputs),JSON.stringify(draft.successConditions),draft.authorityDefault,JSON.stringify(draft.capabilityRequirements)]);
     for(const capabilityId of draft.capabilityRequirements)await client.query(`INSERT INTO worker_capability_route(worker_version_id,canonical_capability_id,suitability) SELECT $1,id,'primary' FROM canonical_capability WHERE id=$2 AND effect='read' ON CONFLICT DO NOTHING`,[versionId,capabilityId]);
+    // Version-bound read-only reference data: immutable release-time snapshot.
+    await client.query(`INSERT INTO creator_knowledge_version_binding(worker_version_id,document_id,content_sha256)
+      SELECT $1,s.document_id,d.content_sha256 FROM creator_knowledge_selection s
+      JOIN creator_knowledge_document d ON d.id=s.document_id AND d.owner_user_id=s.owner_user_id AND d.worker_definition_id=s.worker_definition_id
+      WHERE s.owner_user_id=$2 AND s.worker_definition_id=$3`,[versionId,ownerUserId,definitionId]);
     await client.query(`UPDATE worker_definition SET name=$3,tagline=$4,responsibility=$5,category=$6,publication_status='draft',updated_at=now() WHERE id=$1 AND creator_user_id=$2`,[definitionId,ownerUserId,draft.name,draft.tagline,draft.responsibility,draft.category]);
   });
   const updated=(await listCreatorAssets(ownerUserId)).find((item)=>item.type==='worker'&&item.id===definitionId);
@@ -650,3 +658,71 @@ export async function undoCreatorBuilderDraft(ownerUserId: string, workerId: str
 }
 
 export const moduleManifest={name:'marketplace',layer:'controlled-runtime',milestone:12,status:'production-discover-creator-supply'} as const;
+
+/** M17 Stage 2D-A: private creator knowledge. No public catalog reads. */
+export interface PrivateKnowledgeDocument {
+  id:string;filename:string;format:'txt'|'md';sha256:string;byteLength:number;
+  chunkCount:number;selected:boolean;released:boolean;createdAt:string;
+}
+async function requireCreatorWorker(ownerUserId:string,workerId:string):Promise<void>{
+  const found=await getDatabasePool().query<{id:string}>(`SELECT id FROM worker_definition WHERE id=$1 AND creator_user_id=$2 AND origin='custom'`,[workerId,ownerUserId]);
+  if(found.rows.length!==1)throw new Error('CREATOR_WORKER_NOT_FOUND');
+}
+export async function listPrivateKnowledge(ownerUserId:string,workerId:string):Promise<{documents:PrivateKnowledgeDocument[];latestVersionId:string|null;releasedDocumentIds:string[]}>{
+  await requireCreatorWorker(ownerUserId,workerId);
+  const latest=await getDatabasePool().query<{id:string}>(`SELECT id FROM worker_version WHERE worker_definition_id=$1 AND retired_at IS NULL ORDER BY released_at DESC,id DESC LIMIT 1`,[workerId]);
+  const versionId=latest.rows[0]?.id??null;
+  const result=await getDatabasePool().query<{
+    id:string;filename:string;format:'txt'|'md';content_sha256:string;byte_length:number;created_at:Date;chunk_count:string;selected:boolean;released:boolean;
+  }>(`SELECT d.id,d.filename,d.format,d.content_sha256,d.byte_length,d.created_at,
+    (SELECT COUNT(*)::text FROM creator_knowledge_chunk ch WHERE ch.document_id=d.id) AS chunk_count,
+    EXISTS(SELECT 1 FROM creator_knowledge_selection s WHERE s.owner_user_id=d.owner_user_id AND s.worker_definition_id=d.worker_definition_id AND s.document_id=d.id) AS selected,
+    EXISTS(SELECT 1 FROM creator_knowledge_version_binding b WHERE b.worker_version_id=$3 AND b.document_id=d.id AND b.content_sha256=d.content_sha256) AS released
+    FROM creator_knowledge_document d WHERE d.owner_user_id=$1 AND d.worker_definition_id=$2 ORDER BY d.created_at DESC,d.id DESC`,[ownerUserId,workerId,versionId]);
+  const documents=result.rows.map(row=>({id:row.id,filename:row.filename,format:row.format,sha256:row.content_sha256,byteLength:row.byte_length,chunkCount:Number(row.chunk_count),selected:row.selected,released:row.released,createdAt:row.created_at.toISOString()}));
+  return {documents,latestVersionId:versionId,releasedDocumentIds:documents.filter(doc=>doc.released).map(doc=>doc.id)};
+}
+export async function uploadPrivateKnowledge(ownerUserId:string,workerId:string,input:{name:string;content:string}):Promise<PrivateKnowledgeDocument>{
+  const {normalizeCreatorKnowledge,KNOWLEDGE_LIMITS}=await import('@agent-place/creator-sdk/knowledge');
+  const normalized=normalizeCreatorKnowledge(input);
+  return withTransaction(async(client)=>{
+    const owner=await client.query<{id:string}>(`SELECT id FROM worker_definition WHERE id=$1 AND creator_user_id=$2 AND origin='custom' FOR UPDATE`,[workerId,ownerUserId]);
+    if(!owner.rows.length)throw new Error('CREATOR_WORKER_NOT_FOUND');
+    const existing=await client.query<{id:string}>(`SELECT id FROM creator_knowledge_document WHERE owner_user_id=$1 AND worker_definition_id=$2 AND content_sha256=$3`,[ownerUserId,workerId,normalized.sha256]);
+    if(existing.rows.length)throw new Error('KNOWLEDGE_DOCUMENT_ALREADY_EXISTS');
+    const count=await client.query<{count:string}>(`SELECT COUNT(*)::text AS count FROM creator_knowledge_document WHERE owner_user_id=$1 AND worker_definition_id=$2`,[ownerUserId,workerId]);
+    if(Number(count.rows[0]?.count??0)>=KNOWLEDGE_LIMITS.documentsPerWorker)throw new Error('KNOWLEDGE_DOCUMENT_LIMIT_REACHED');
+    const docId=`ckd_${randomUUID()}`;
+    await client.query(`INSERT INTO creator_knowledge_document(id,owner_user_id,worker_definition_id,filename,format,content_sha256,byte_length) VALUES($1,$2,$3,$4,$5,$6,$7)`,[docId,ownerUserId,workerId,normalized.name,normalized.format,normalized.sha256,normalized.byteLength]);
+    for(const chunk of normalized.chunks){
+      await client.query(`INSERT INTO creator_knowledge_chunk(document_id,ordinal,content,content_sha256) VALUES($1,$2,$3,$4)`,[docId,chunk.ordinal,chunk.text,chunk.sha256]);
+    }
+    return {id:docId,filename:normalized.name,format:normalized.format,sha256:normalized.sha256,byteLength:normalized.byteLength,chunkCount:normalized.chunks.length,selected:false,released:false,createdAt:new Date().toISOString()};
+  });
+}
+export async function selectPrivateKnowledge(ownerUserId:string,workerId:string,documentIds:string[]):Promise<void>{
+  const {KNOWLEDGE_LIMITS}=await import('@agent-place/creator-sdk/knowledge');
+  if(!Array.isArray(documentIds)||documentIds.length>KNOWLEDGE_LIMITS.selectedPerRelease||new Set(documentIds).size!==documentIds.length||documentIds.some(id=>typeof id!=='string'||!/^ckd_[0-9a-f-]{36}$/.test(id)))throw new Error('INVALID_KNOWLEDGE_SELECTION');
+  await withTransaction(async(client)=>{
+    const owner=await client.query<{id:string}>(`SELECT id FROM worker_definition WHERE id=$1 AND creator_user_id=$2 AND origin='custom' FOR UPDATE`,[workerId,ownerUserId]);
+    if(!owner.rows.length)throw new Error('CREATOR_WORKER_NOT_FOUND');
+    if(documentIds.length){
+      const found=await client.query<{id:string}>(`SELECT id FROM creator_knowledge_document WHERE owner_user_id=$1 AND worker_definition_id=$2 AND id=ANY($3::text[])`,[ownerUserId,workerId,documentIds]);
+      if(found.rows.length!==documentIds.length)throw new Error('KNOWLEDGE_DOCUMENT_NOT_OWNED');
+    }
+    await client.query(`DELETE FROM creator_knowledge_selection WHERE owner_user_id=$1 AND worker_definition_id=$2`,[ownerUserId,workerId]);
+    for(const documentId of documentIds){
+      await client.query(`INSERT INTO creator_knowledge_selection(owner_user_id,worker_definition_id,document_id) VALUES($1,$2,$3)`,[ownerUserId,workerId,documentId]);
+    }
+  });
+}
+
+/** Owner-only bounded preview; never included in catalog, logs, or public Job APIs. */
+export async function previewPrivateKnowledge(ownerUserId:string,workerId:string,documentId:string):Promise<{documentId:string;preview:string;truncated:boolean}>{
+  await requireCreatorWorker(ownerUserId,workerId);
+  const found=await getDatabasePool().query<{id:string}>(`SELECT id FROM creator_knowledge_document WHERE id=$1 AND owner_user_id=$2 AND worker_definition_id=$3`,[documentId,ownerUserId,workerId]);
+  if(!found.rows.length)throw new Error('KNOWLEDGE_DOCUMENT_NOT_FOUND');
+  const chunks=await getDatabasePool().query<{content:string}>(`SELECT content FROM creator_knowledge_chunk WHERE document_id=$1 ORDER BY ordinal ASC LIMIT 8`,[documentId]);
+  const preview=chunks.rows.map(row=>row.content).join('\n…\n').slice(0,5000);
+  return {documentId,preview,truncated:chunks.rows.length>=8||preview.length>=5000};
+}

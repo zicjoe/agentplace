@@ -17,6 +17,7 @@
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@agent-place/db": "workspace:*"
+    "@agent-place/db": "workspace:*",
+    "@agent-place/creator-sdk": "workspace:*"
   }
 }

@@ -29,6 +29,10 @@ import {
   createCreatorWorkflow,
   createCreatorWorker,
   createNewWorkerVersion,
+  listPrivateKnowledge,
+  uploadPrivateKnowledge,
+  selectPrivateKnowledge,
+  previewPrivateKnowledge,
   createNewWorkflowVersion,
   forkWorker,
   getCreatorBuilderSession,
@@ -1218,6 +1222,39 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, re
 
   // M17 Stage 2C-B: actual read-only sandbox Jobs + explicit, reproducible checks.
   // Tests are owner-scoped, version-pinned, and never authorize installation or execution.
+  const privateKnowledgePreviewMatch=url.pathname.match(/^\/api\/v1\/creator\/workers\/([^/]+)\/knowledge\/([^/]+)\/preview$/);
+  if(privateKnowledgePreviewMatch&&req.method==='GET'){
+    const identity=await requireIdentity(req);
+    writeJson(res,200,await previewPrivateKnowledge(identity.appUserId,decodeURIComponent(privateKnowledgePreviewMatch[1]??''),decodeURIComponent(privateKnowledgePreviewMatch[2]??'')));
+    return;
+  }
+  // M17 2D-A: owner-only private document storage and explicit release selection.
+  const privateKnowledgeMatch=url.pathname.match(/^\/api\/v1\/creator\/workers\/([^/]+)\/knowledge(?:\/(selection))?$/);
+  if(privateKnowledgeMatch && ['GET','POST','PUT'].includes(req.method??'')){
+    const identity=await requireIdentity(req);
+    const workerId=decodeURIComponent(privateKnowledgeMatch[1]??'');
+    const selection=privateKnowledgeMatch[2]==='selection';
+    if(req.method==='GET'&&!selection){
+      writeJson(res,200,await listPrivateKnowledge(identity.appUserId,workerId));return;
+    }
+    if(req.method==='POST'&&!selection){
+      const body=asRecord(await readJson(req));
+      // All upload paths are strict UTF-8 text with bounded payloads; no
+      // multipart parsing, PDF/DOCX execution or remote URL fetching.
+      const name=requiredString(body.name,'INVALID_KNOWLEDGE_FILENAME',140);
+      if(typeof body.content!=='string')throw new Error('INVALID_KNOWLEDGE_DOCUMENT');
+      const document=await uploadPrivateKnowledge(identity.appUserId,workerId,{name,content:body.content});
+      writeJson(res,201,{document});return;
+    }
+    if(req.method==='PUT'&&selection){
+      const body=asRecord(await readJson(req));
+      if(!Array.isArray(body.documentIds))throw new Error('INVALID_KNOWLEDGE_SELECTION');
+      await selectPrivateKnowledge(identity.appUserId,workerId,body.documentIds as string[]);
+      writeJson(res,200,await listPrivateKnowledge(identity.appUserId,workerId));return;
+    }
+    return writeJson(res,405,{error:'method_not_allowed',requestId});
+  }
+
   const creatorScenarioRoutes = url.pathname.match(/^\/api\/v1\/creator\/workers\/([^/]+)\/scenario-tests(?:\/([^/]+)\/evaluate)?$/);
   if (creatorScenarioRoutes && (req.method === 'GET' || req.method === 'POST')) {
     const identity = await requireIdentity(req);
@@ -2300,6 +2337,19 @@ const server = createServer((req, res) => {
     if (['INVALID_SERVICE_PROVIDER','INVALID_SERVICE_DESCRIPTION','INVALID_SERVICE_COST','INVALID_SERVICE_THRESHOLD','INVALID_SERVICE_EXPIRY','INVALID_SERVICE_WORKER','INVALID_SERVICE_JOB','INVALID_SERVICE_COST_DECISION','INVALID_BILLING_SPEND_CONTROLS','BILLING_SPEND_CONTROL_TOO_LARGE','INVALID_BILLING_TOPUP','BILLING_INVALID_TRANSACTION_HASH','BILLING_INVALID_EVM_ADDRESS','BILLING_TOPUP_AMOUNT_OUT_OF_RANGE','BILLING_CONNECTED_EVM_WALLET_REQUIRED','BILLING_PRICING_MODEL_NOT_ALLOWED','BILLING_FREE_PRICE_MUST_BE_ZERO','BILLING_INVALID_PRICE','BILLING_ASSET_NOT_OWNED','INVALID_CREATOR_PRICING','INVALID_QUARANTINE_REQUEST','INVALID_QUARANTINE_REASON','INVALID_JSON','INVALID_BODY','INVALID_CONVERSATION','INVALID_CONVERSATION_IMPORT','INVALID_TITLE','INVALID_TITLE_SOURCE','INVALID_PIN','INVALID_ARCHIVE','INVALID_MESSAGE','INVALID_MESSAGE_UPDATE','INVALID_WORKER_DEFINITION','INVALID_WORKER_STATUS','INVALID_JOB','INVALID_STRING','INVALID_MODEL_SELECTION','MODEL_PROVIDER_NOT_CONFIGURED','JOB_LEAD_REQUIRED','JOB_WORKER_NOT_AVAILABLE','WORKER_DEFINITION_NOT_FOUND','INVALID_WALLET_INPUT','INVALID_WALLET_NAMESPACE','INVALID_WALLET_NETWORK','INVALID_WALLET_NAME','INVALID_EVM_ADDRESS','INVALID_SOLANA_ADDRESS','INVALID_NATIVE_BALANCE','WALLET_ADDRESS_MISMATCH','INVALID_WALLET_STATUS','INVALID_AGENT_ACCOUNT_INPUT','CONNECTED_OWNER_WALLET_REQUIRED','AGENT_ACCOUNT_EVM_OWNER_REQUIRED','AGENT_ACCOUNT_NETWORK_REQUIRED','UNSUPPORTED_CONNECTED_WALLET_NAMESPACE','INVALID_MANDATE_WORKER','INVALID_MANDATE_ACCOUNT','INVALID_MANDATE_ENVIRONMENT','INVALID_MANDATE_STATUS','INVALID_MANDATE_REVISION','INVALID_MANDATE_TITLE','INVALID_MANDATE_PURPOSE','INVALID_AUTHORITY_LEVEL','INVALID_MANDATE_SCOPE','INVALID_MANDATE_POLICY','INVALID_MANDATE_CAPABILITIES','MANDATE_CAPABILITY_REQUIRED','INVALID_MANDATE_NETWORKS','INVALID_MANDATE_ASSETS','INVALID_MANDATE_PROTOCOLS','INVALID_MANDATE_DESTINATIONS','ACT_MANDATE_ASSET_ALLOWLIST_REQUIRED','ACT_MANDATE_REQUIRES_AGENT_ACCOUNT','INVALID_CAPITAL_LIMIT','INVALID_PER_ACTION_LIMIT','INVALID_PERIOD_BUDGET','INVALID_SERVICE_BUDGET','ACT_MANDATE_HARD_LIMITS_REQUIRED','INVALID_APPROVAL_POLICY','INVALID_APPROVAL_THRESHOLD','INVALID_MANDATE_VALIDITY','ACT_MANDATE_EXPIRY_REQUIRED','INVALID_MANDATE_CHANGE_SUMMARY','MANDATE_WORKER_NOT_OWNED','MANDATE_ACCOUNT_NOT_OWNED','MANDATE_ACCOUNT_NOT_AVAILABLE','UNKNOWN_MANDATE_CAPABILITY','INVALID_AUTHORITY_ENVELOPE','INVALID_AUTHORITY_VALUE','INVALID_AUTHORITY_LEVERAGE','INVALID_AUTHORITY_CONTROL','INVALID_MANDATE_INTENT','INVALID_EXECUTION_OUTCOME','INVALID_EXECUTION_PROMPT_TOKEN','INVALID_EXECUTION_TRANSACTION_HASH','INVALID_EXECUTION_MESSAGE','EXECUTION_TRANSACTION_HASH_INVALID','EXECUTION_PROVIDER_PAYLOAD_INVALID','EXECUTION_PROVIDER_CHAIN_MISMATCH','EXECUTION_DESTINATION_INVALID','EXECUTION_AMOUNT_ATOMIC_REQUIRED','EXECUTION_ASSET_ADDRESS_INVALID','EXECUTION_CHAIN_UNSUPPORTED','EXECUTION_EVM_WALLET_REQUIRED','EXECUTION_WALLET_ADDRESS_INVALID','EXECUTION_INVALID_QUANTITY','INVALID_ROUTINE_ENVIRONMENT','INVALID_ROUTINE_NOTIFICATION_POLICY','INVALID_ROUTINE_TRIGGER','INVALID_ROUTINE_TIME_ZONE','INVALID_ROUTINE_LOCAL_TIME','INVALID_ROUTINE_WEEKDAYS','INVALID_ROUTINE_CONDITION_METRIC','INVALID_ROUTINE_CONDITION','INVALID_ROUTINE_CONDITION_SUBJECT','INVALID_ROUTINE_NETWORK','INVALID_ROUTINE_ADDRESS','INVALID_ROUTINE_EVENT_TYPES','INVALID_ROUTINE_EVENT_WORKER','INVALID_ROUTINE_TITLE','INVALID_ROUTINE_WORKER','INVALID_ROUTINE_INSTRUCTION','INVALID_ROUTINE_AUTHORITY','INVALID_ROUTINE_EXPIRY','INVALID_ROUTINE_INTERVAL','INVALID_ROUTINE_CONDITION_POLL','INVALID_ROUTINE_COOLDOWN','ROUTINE_TRIGGER_MISMATCH','INVALID_ROUTINE_INPUT','INVALID_ROUTINE_SERVICE_BUDGET','INVALID_ROUTINE_RUN_BUDGET','INVALID_ROUTINE_BUDGET_PERIOD','INVALID_ROUTINE_EXECUTION_BEHAVIOR','INVALID_NOTIFICATION_PREFERENCE','INVALID_QUIET_HOURS_TIME','INVALID_TIME_ZONE','INVALID_NOTIFICATION_PREVIEW','ROUTINE_WORKER_NOT_INSTALLED'].includes(code)) {
       writeJson(res, 400, { error: 'invalid_request', message: code, requestId });
       return;
+    }
+    if(code==='CREATOR_WORKER_NOT_FOUND'){
+      writeJson(res,404,{error:'not_found',message:'Creator Worker not found.',requestId});return;
+    }
+    if(code==='KNOWLEDGE_DOCUMENT_NOT_FOUND'){writeJson(res,404,{error:'not_found',message:'Private knowledge document not found.',requestId});return;}
+    if(code==='KNOWLEDGE_DOCUMENT_ALREADY_EXISTS'){
+      writeJson(res,409,{error:'knowledge_duplicate',message:'This exact private document is already saved for this Worker.',requestId});return;
+    }
+    if(code==='KNOWLEDGE_DOCUMENT_TOO_LARGE'){
+      writeJson(res,413,{error:'knowledge_too_large',message:'Text knowledge is limited to 128 KiB per document.',requestId});return;
+    }
+    if(['INVALID_KNOWLEDGE_DOCUMENT','INVALID_KNOWLEDGE_FILENAME','UNSUPPORTED_KNOWLEDGE_FORMAT','INVALID_KNOWLEDGE_TEXT','INVALID_KNOWLEDGE_ENCODING','EMPTY_KNOWLEDGE_DOCUMENT','KNOWLEDGE_TOO_MANY_CHUNKS','KNOWLEDGE_DOCUMENT_LIMIT_REACHED','INVALID_KNOWLEDGE_SELECTION','KNOWLEDGE_DOCUMENT_NOT_OWNED'].includes(code)){
+      writeJson(res,400,{error:'invalid_knowledge',message:code,requestId});return;
     }
     if (code === 'PAYLOAD_TOO_LARGE') {
       writeJson(res, 413, { error: 'payload_too_large', message: code, requestId });

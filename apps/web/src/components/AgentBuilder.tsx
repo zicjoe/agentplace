@@ -11,6 +11,7 @@ import { appendBuilderSuggestion, builderDraftChangeSections, builderInputProble
 import { builderProcessingDetail, type BuilderProcessingPhase } from '../platform/builderProcessing';
 import { isBuilderConversationNearBottom, showBuilderScrollAwayStatus } from '../platform/builderScroll';
 import { CreatorScenarioStudio } from './CreatorScenarioStudio';
+import { CreatorKnowledgeLibrary } from './CreatorKnowledgeLibrary';
 
 // ── Draft initial state ───────────────────────────────────────────────────────
 
@@ -1042,7 +1043,7 @@ You can keep editing or testing this Worker from Agent Builder.`);
           </div>
           <p id="creator-builder-input-limit" role={input.length > CREATOR_BUILDER_MESSAGE_LIMIT ? 'alert' : undefined} className={`mt-2 text-xs ${input.length > CREATOR_BUILDER_MESSAGE_LIMIT ? 'text-red-400' : 'text-text-dim'}`}>
             {input.length.toLocaleString()} / {CREATOR_BUILDER_MESSAGE_LIMIT.toLocaleString()} characters · Shift+Enter for a new line.
-            {input.length > CREATOR_BUILDER_MESSAGE_LIMIT ? ' Your text has not been cut or sent. The current release cannot store it as a private source; keep editing or copy the full text before leaving.' : input.length > 4000 ? ' Detailed instructions are welcome; the current per-message limit still applies.' : ''}
+            {input.length > CREATOR_BUILDER_MESSAGE_LIMIT ? ' Your text has not been cut or sent. Save the Worker draft, then upload a .txt or .md reference through Review & test → Private Knowledge, or copy the full text before leaving.' : input.length > 4000 ? ' Detailed instructions are welcome; the current per-message limit still applies.' : ''}
           </p>
           {input.length > CREATOR_BUILDER_MESSAGE_LIMIT && (
             <button type="button" onClick={() => { void copyCompleteInput(); }} className="mt-2 px-3 py-1.5 text-xs rounded-lg border border-border hover:bg-panel-raised">Copy full unsent text</button>
@@ -1074,6 +1075,13 @@ You can keep editing or testing this Worker from Agent Builder.`);
           {testJobId && <button type="button" onClick={() => dispatch({type: 'SET_ACTIVE_JOB', id:testJobId})} className="rounded-xl border border-border px-3 py-2 text-xs text-text-sub">Open test Job</button>}
         </div>
         <p className="text-[11px] leading-relaxed text-text-muted">Testing, private installation and publication are separate explicit actions. Existing financial safety gates remain in force.</p>
+        {savedAssetId && <CreatorKnowledgeLibrary workerId={savedAssetId} onRelease={async()=>{
+          // Release is deliberately explicit even when the Builder draft itself
+          // did not change. Existing installed version is never auto-updated.
+          const asset=await createCreatorWorkerVersion(savedAssetId,draft);
+          lastPersistedDraftSignatureRef.current=draftSignature(asset.workerDraft??draft);
+          dispatch({type:'UPDATE_CREATOR_ASSET',assetId:savedAssetId,updates:{workerDraft:asset.workerDraft,version:asset.version,visibility:asset.visibility,versionHistory:asset.versionHistory}});
+        }} />}
         {savedAssetId && <CreatorScenarioStudio workerId={savedAssetId} prepareWorkerVersion={()=>ensureCurrentWorkerVersion(savedAssetId,draft)} onOpenJob={(jobId)=>dispatch({type:'SET_ACTIVE_JOB',id:jobId})} suggested={suggestedScenario} onAcceptSuggestion={()=>setSuggestedScenario(null)} />}
       </div>
       <div className="flex-1 min-h-0"><LiveDraftPanel draft={draft} step={step} testJobId={testJobId} history={expertiseHistory} activeRevisionNo={activeRevisionNo}/></div>

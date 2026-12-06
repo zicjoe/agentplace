@@ -366,6 +366,9 @@ importers:
 
   packages/workers:
     dependencies:
+      '@agent-place/creator-sdk':
+        specifier: workspace:*
+        version: link:../creator-sdk
       '@agent-place/db':
         specifier: workspace:*
         version: link:../db

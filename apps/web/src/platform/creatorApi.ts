@@ -231,3 +231,25 @@ export async function startCreatorScenarioTest(workerId:string,input:{scenario:s
 export async function assessCreatorScenarioTest(workerId:string,testId:string):Promise<{test:CreatorScenarioRecord;jobStatus?:string}> {
   return request(`/api/v1/creator/workers/${encodeURIComponent(workerId)}/scenario-tests/${encodeURIComponent(testId)}/evaluate`,{method:'POST',body:'{}'});
 }
+
+/** Stage 2D-A owner-only text/Markdown knowledge metadata, never public catalog. */
+export interface CreatorKnowledgeDocument {
+  id:string;filename:string;format:'txt'|'md';sha256:string;byteLength:number;
+  chunkCount:number;selected:boolean;released:boolean;createdAt:string;
+}
+export interface CreatorKnowledgeLibrary {
+  documents:CreatorKnowledgeDocument[];latestVersionId:string|null;releasedDocumentIds:string[];
+}
+export async function fetchCreatorKnowledge(workerId:string):Promise<CreatorKnowledgeLibrary>{
+  return request(`/api/v1/creator/workers/${encodeURIComponent(workerId)}/knowledge`);
+}
+export async function uploadCreatorKnowledge(workerId:string,name:string,content:string):Promise<CreatorKnowledgeDocument>{
+  const response=await request<{document:CreatorKnowledgeDocument}>(`/api/v1/creator/workers/${encodeURIComponent(workerId)}/knowledge`,{method:'POST',body:JSON.stringify({name,content})});
+  return response.document;
+}
+export async function selectCreatorKnowledge(workerId:string,documentIds:string[]):Promise<CreatorKnowledgeLibrary>{
+  return request(`/api/v1/creator/workers/${encodeURIComponent(workerId)}/knowledge/selection`,{method:'PUT',body:JSON.stringify({documentIds})});
+}
+export async function previewCreatorKnowledge(workerId:string,documentId:string):Promise<{documentId:string;preview:string;truncated:boolean}>{
+  return request(`/api/v1/creator/workers/${encodeURIComponent(workerId)}/knowledge/${encodeURIComponent(documentId)}/preview`);
+}
