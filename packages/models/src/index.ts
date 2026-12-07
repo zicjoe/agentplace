@@ -39,7 +39,9 @@ export interface ResearchResult {
 }
 
 export class ModelGatewayError extends Error {
-  constructor(public readonly code:string, message:string) { super(message); this.name='ModelGatewayError'; }
+  readonly code:string;
+  readonly retryable:boolean;
+  constructor(code:string, message:string, retryable=true) { super(message); this.name='ModelGatewayError'; this.code=code; this.retryable=retryable; }
 }
 
 function env(name:string, fallback=''):string { return process.env[name]?.trim() || fallback; }
@@ -99,18 +101,71 @@ function selectModel(provider:ModelProvider, requested:string|undefined, role:Mo
 
 function timeoutMs():number { return Math.max(5_000,Number.parseInt(env('AI_MODEL_TIMEOUT_MS','90000'),10)||90_000); }
 function maxOutputTokens():number { return Math.max(128,Number.parseInt(env('AI_MAX_OUTPUT_TOKENS','2500'),10)||2500); }
+// Research needs space for reasoning, tool calls and the visible report. Keep
+// its ceiling independent of ordinary planning and never silently escalate it.
+function boundedInteger(name:string, fallback:number, min:number, max:number):number {
+  const value=Number(env(name,String(fallback)));
+  return Number.isInteger(value)?Math.max(min,Math.min(max,value)):fallback;
+}
+function openAIResearchBudget():{outputTokens:number;toolCalls:number} {
+  return {outputTokens:boundedInteger('OPENAI_RESEARCH_MAX_OUTPUT_TOKENS',8000,128,16000),
+    toolCalls:boundedInteger('OPENAI_RESEARCH_MAX_TOOL_CALLS',4,1,8)};
+}
+export class IncompleteResearchError extends ModelGatewayError {
+  readonly run:Omit<ModelCallResult<never>,'value'>;
+  readonly reason:string;
+  readonly outputLimit:number|undefined;
+  readonly reasoningTokens:number|undefined;
+  readonly webSearchCalls:number|undefined;
+  readonly responseId:string|undefined;
+  constructor(run:Omit<ModelCallResult<never>,'value'>, reason:string,
+    outputLimit:number|undefined, reasoningTokens:number|undefined,
+    webSearchCalls:number|undefined, responseId:string|undefined) {
+    super('research_output_truncated',`research_output_truncated; provider=${run.provider}; model=${run.model}; operation=web-research; reason=${reason}; output_limit=${outputLimit??'unknown'}; output_tokens=${run.usage.outputTokens??'unknown'}; reasoning_tokens=${reasoningTokens??'unknown'}; web_search_calls=${webSearchCalls??'unknown'}${responseId?`; response_id=${responseId}`:''}. Partial output was not published as a complete report.`,false);
+    this.run=run; this.reason=reason; this.outputLimit=outputLimit; this.reasoningTokens=reasoningTokens;
+    this.webSearchCalls=webSearchCalls; this.responseId=responseId;
+  }
+}
+
+/** Keep only safe diagnostic identifiers, never raw provider bodies or credentials. */
+function diagnosticId(value:unknown):string|undefined {
+  return typeof value==='string' && /^[a-zA-Z0-9_.:-]{1,160}$/.test(value) ? value : undefined;
+}
+export function providerResponseError(status:number, body:unknown, context:string, requestId?:string):ModelGatewayError {
+  const root=object(body); const detail=object(root.error);
+  const code=diagnosticId(detail.code); const type=diagnosticId(detail.type);
+  const providerMessage=str(detail.message)??'';
+  const billing=code==='credit_balance_exhausted'||code==='insufficient_quota'||type==='insufficient_quota'||
+    (type==='invalid_request_error'&&/credit balance is too low/i.test(providerMessage));
+  const failureCode=billing?'provider_billing_unavailable':`provider_http_${status}`;
+  const retryable=!billing&&![400,401,403,404,422].includes(status);
+  const id=diagnosticId(requestId)??diagnosticId(root.request_id);
+  return new ModelGatewayError(failureCode,
+    `${failureCode}; ${context}; http=${status}${code?`; code=${code}`:''}${type?`; type=${type}`:''}${id?`; request_id=${id}`:''}`,retryable);
+}
+export function isTerminalModelFailure(error:unknown):boolean {
+  return error instanceof ModelGatewayError && !error.retryable;
+}
 
 async function fetchJson(url:string, init:RequestInit):Promise<unknown> {
   const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),timeoutMs());
+  const provider=url.includes('api.openai.com')?'openai':url.includes('api.anthropic.com')?'anthropic':'gemini';
+  const request=object(JSON.parse(String(init.body??'{}')));
+  const format=object(object(request.text).format);
+  const operation=diagnosticId(format.name)??(array(request.tools).length?'web-research':'structured');
+  const context=`provider=${provider}; model=${diagnosticId(request.model)??'unknown'}; operation=${operation}`;
   try {
     const response=await fetch(url,{...init,signal:controller.signal});
     const text=await response.text();
-    if(!response.ok) throw new ModelGatewayError(`provider_http_${response.status}`,text.slice(0,1000)||`Provider returned ${response.status}`);
+    if(!response.ok) {
+      let body:unknown={}; try{body=JSON.parse(text);}catch{/* Non-JSON responses are not safe diagnostic text. */}
+      throw providerResponseError(response.status,body,context,response.headers.get('x-request-id')??response.headers.get('request-id')??undefined);
+    }
     return text ? JSON.parse(text) as unknown : {};
   } catch(error) {
     if(error instanceof ModelGatewayError) throw error;
-    if(error instanceof Error && error.name==='AbortError') throw new ModelGatewayError('provider_timeout','Model provider request timed out.');
-    throw new ModelGatewayError('provider_error',error instanceof Error?error.message:'Unknown model provider error');
+    if(error instanceof Error && error.name==='AbortError') throw new ModelGatewayError('provider_timeout',`provider_timeout; ${context}`);
+    throw new ModelGatewayError('provider_error',`provider_error; ${context}`);
   } finally { clearTimeout(timer); }
 }
 
@@ -222,12 +277,15 @@ export async function generateStructured<T>(args:{provider?:ModelProviderPrefere
 }
 
 export async function researchWithWeb(args:{provider?:ModelProviderPreference;model?:string;system:string;query:string}):Promise<ModelCallResult<ResearchResult>> {
-  const provider=chooseProvider(args.provider??'auto'); const model=selectModel(provider,args.model,'balanced'); const input=`${args.system}\n${args.query}`;
-  const inputHash=createHash('sha256').update(input).digest('hex'); const started=Date.now(); let payload:unknown;
+  const provider=chooseProvider(args.provider??'auto'); const model=selectModel(provider,args.model,'balanced');
+  const budget=provider==='openai'?openAIResearchBudget():undefined;
+  const researchSystem=budget?`${args.system}\n\nRESEARCH RESOURCE LIMIT: At most ${budget.toolCalls} web-search calls are available. Prioritize primary sources and combine closely related lookups. Reserve generation space for a complete answer, aiming for 500–800 words plus required coverage. Address every requested dimension concisely; mark unsupported claims explicitly. Do not invent findings or omit required coverage to save tokens.`:args.system;
+  const inputHash=createHash('sha256').update(`${researchSystem}\n${args.query}`).digest('hex'); const started=Date.now(); let payload:unknown;
   if(provider==='openai') {
+    if(!budget)throw new Error('OPENAI_RESEARCH_BUDGET_MISSING');
     payload=await fetchJson('https://api.openai.com/v1/responses',{
       method:'POST',headers:{authorization:`Bearer ${env('OPENAI_API_KEY')}`,'content-type':'application/json'},
-      body:JSON.stringify({model,instructions:args.system,input:args.query,tools:[{type:'web_search'}],tool_choice:'required',max_output_tokens:maxOutputTokens()}),
+      body:JSON.stringify({model,instructions:researchSystem,input:args.query,tools:[{type:'web_search'}],tool_choice:'required',max_output_tokens:budget.outputTokens,max_tool_calls:budget.toolCalls}),
     });
   } else if(provider==='gemini') {
     payload=await fetchJson('https://generativelanguage.googleapis.com/v1beta/interactions',{
@@ -253,7 +311,17 @@ export async function researchWithWeb(args:{provider?:ModelProviderPreference;mo
     : provider==='anthropic'
       ? result.stop_reason==='max_tokens'
       : array(result.candidates).some((candidate)=>object(candidate).finishReason==='MAX_TOKENS');
-  if(truncated) throw new ModelGatewayError('research_output_truncated','Research model stopped before completing its response. The partial output was not published as a complete report.');
+  if(truncated) {
+    const reason=provider==='openai'?diagnosticId(object(result.incomplete_details).reason)??'unknown_incomplete':'max_output_tokens';
+    throw new IncompleteResearchError({provider,model,usage:usageFrom(provider,payload),latencyMs:Date.now()-started,inputHash},
+      reason, budget?.outputTokens??(provider==='anthropic'?maxOutputTokens():undefined),
+      provider==='openai'?num(object(object(result.usage).output_tokens_details).reasoning_tokens):undefined,
+      provider==='openai'?array(result.output).filter(item=>object(item).type==='web_search_call').length:undefined,
+      diagnosticId(result.id));
+  }
+  if(provider==='openai' && result.status && result.status!=='completed') {
+    throw new ModelGatewayError('research_response_not_completed',`research_response_not_completed; provider=${provider}; model=${model}; operation=web-research; status=${diagnosticId(result.status)??'unknown'}`,false);
+  }
   const answer=(provider==='openai'?openAIOutputText(payload):provider==='gemini'?geminiOutputText(payload):anthropicOutputText(payload)).trim();
   if(!answer) throw new ModelGatewayError('empty_research_output','Research provider returned no answer.');
   const found=new Map<string,string>(); collectSources(payload,found);

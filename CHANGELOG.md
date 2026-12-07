@@ -1,4 +1,16 @@
+## M17-R1 — Research completion hotfix (review candidate)
+
+- Separate OpenAI web-research generation from planning, bound native tool calls, preserve incomplete-response usage, and stop identical incomplete retries when no eligible fallback exists.
+- Retain evidence and completion safeguards. Production cost and completion acceptance pending. No migrations or dependencies.
+
 ## v0.17.0 — M17 Stage 2D-A.1 Hotfix 1 (review candidate)
+
+## M17-R1 — Intelligence incident diagnostics hotfix (review candidate)
+
+- Distinguish terminal provider billing errors from retryable failures and preserve safe provider/model/operation diagnostics.
+- Fence failed task writes by the current lease and mark newly created failed research Jobs accurately.
+- Preserve scoped DeFiLlama yield pool records; report them as partial evidence rather than exact lending market verification.
+- No dependency, migration, authority or budget-limit changes. Full local and production verification remain required.
 
 - Restore the existing document-scroll isolation contract by revealing Scenario Studio within its own review panel only. Preserve the mobile Draft transition and explicit testing confirmation.
 - Add panel scrolling regression coverage without changing the original M4 test. No dependency, migration, authority or backend changes. Full local and browser acceptance remain required.

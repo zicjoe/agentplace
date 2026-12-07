@@ -33,6 +33,9 @@ import {
 import {
   generateStructured,
   getModelCatalog,
+  isTerminalModelFailure,
+  ModelGatewayError,
+  IncompleteResearchError,
   researchWithWeb,
   type ModelCallResult,
   type ModelProvider,
@@ -619,6 +622,7 @@ async function researchWithRouteFallback(
   route: DurableRouteDecision,
   system: string,
   query: string,
+  execution: {jobId:string;workerId:string;specialist?:boolean},
 ): Promise<ModelCallResult<ResearchResult>> {
   const routed = routedProvidersForCapability(route, 'research.web.search')
     .map((candidate) => candidate.provider)
@@ -628,8 +632,16 @@ async function researchWithRouteFallback(
     : [task.providerPreference];
   const attempts = providers.length ? providers : [task.providerPreference];
   let lastError: unknown;
+  const failures:unknown[]=[];
   for (let index = 0; index < attempts.length; index += 1) {
     const provider = attempts[index]!;
+    // Recheck the recorded call budget before every provider invocation, not
+    // just before the first one. A specialist must leave a slot for the lead.
+    await assertTaskLease(task);
+    await assertWorkerStillEligible(task.ownerUserId,execution.workerId);
+    await enforceCostLimit(task.ownerUserId);
+    await enforceCallLimit(task.id);
+    if(execution.specialist && (await remainingModelCalls(task.id))<=1)throw new Error('AI_MAX_CALLS_PER_TASK_REACHED');
     try {
       return await researchWithWeb({
         provider,
@@ -638,11 +650,30 @@ async function researchWithRouteFallback(
         query,
       });
     } catch (error) {
+      if(error instanceof IncompleteResearchError){
+        // Incomplete output can still be billed. Persist returned usage, but
+        // never persist the partial answer as a successful research report.
+        const run=error.run;
+        await assertTaskLease(task);
+        await recordModelRun({id:`mr_${randomUUID()}`,taskId:task.id,ownerUserId:task.ownerUserId,
+          jobId:execution.jobId,workerId:execution.workerId,provider:run.provider,model:run.model,
+          taskKind:execution.specialist?'specialist-web-research':'research-web',
+          contextManifest:{routeId:route.id,incompleteReason:error.reason,outputLimit:error.outputLimit??null,
+            reasoningTokens:error.reasoningTokens??null,webSearchCalls:error.webSearchCalls??null,responseId:error.responseId??null},
+          inputHash:run.inputHash,...(run.usage.inputTokens===undefined?{}:{inputTokens:run.usage.inputTokens}),
+          ...(run.usage.outputTokens===undefined?{}:{outputTokens:run.usage.outputTokens}),
+          estimatedCostUsd:run.usage.estimatedCostUsd,latencyMs:run.latencyMs,status:'failed',errorCode:error.code});
+      }
       lastError = error;
+      failures.push(error);
       const hasFallback = task.providerPreference === 'auto' && index < attempts.length - 1;
       if (!hasFallback) break;
       process.stderr.write(`${JSON.stringify({ level: 'warn', service: service.name, taskId: task.id, routeId: route.id, provider, message: 'Routed research provider failed; trying eligible fallback', error: error instanceof Error ? error.message : String(error) })}\n`);
     }
+  }
+  if(failures.length>1){
+    const summary=failures.map(error=>error instanceof ModelGatewayError?error.message.slice(0,650):'unclassified research error').join(' | ');
+    throw new ModelGatewayError('routed_research_failed',`routed_research_failed; ${summary}`,!failures.every(isTerminalModelFailure));
   }
   throw lastError instanceof Error ? lastError : new Error('ROUTED_RESEARCH_PROVIDER_FAILED');
 }
@@ -725,7 +756,7 @@ async function collectSpecialistResearch(args:{
           unavailableRequestedCapabilities:args.unavailableRequestedCapabilities,intelligenceEvidence:args.providerEvidencePrompt,
           ...(pinnedExpertise?{creatorMethodology:creatorGuidancePrompt(pinnedExpertise)}:{}),
           ...(pinnedKnowledge?{creatorKnowledge:creatorKnowledgePrompt(pinnedKnowledge)}:{}),
-          ...(args.previousReport?{previousReport:args.previousReport}:{})}));
+          ...(args.previousReport?{previousReport:args.previousReport}:{})}),{jobId,workerId,specialist:true});
       await assertTaskLease(task);
       const sources=report.value.sources.slice(0,16).map(source=>({...source,provider:report.provider}));
       // Persist role/provenance and the result before displaying any team claim.
@@ -891,6 +922,7 @@ ${coverageInstructions}`;
         ...(collaboration?{specialistReports:collaboration.handoff}:{}),
         ...(previousReport ? { previousReport } : {})
       }),
+      {jobId,workerId:route.leadWorkerId},
     );
   }
   const manifest = {
@@ -1542,27 +1574,36 @@ async function loop(): Promise<void> {
       logger.info('Intelligence task completed', { attempt: task.attempts }, { traceId, taskId: task.id, ...(task.jobId ? { jobId: task.jobId } : {}) });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      await failIntelligenceTask(task.id, message).catch(() => undefined);
-      const isFinalAttempt = task.attempts >= task.maxAttempts;
-      if (isFinalAttempt && task.jobId) {
-        await updateJobRuntime(task.ownerUserId, task.jobId, { status: 'FAILED_FINAL', currentStage: 'Background work failed' }).catch(() => undefined);
+      const terminal = isTerminalModelFailure(error) || /^(AI_MAX_CALLS_PER_TASK_REACHED|AI_DAILY_COST_LIMIT_REACHED)$/.test(message);
+      const persisted=await failIntelligenceTask(task.id, message, task.attempts, terminal).catch(() => false);
+      if(!persisted){logger.warn('Task failure not committed; lease lost or database unavailable',{attempt:task.attempts},{traceId,taskId:task.id});continue;}
+      const isFinalAttempt = terminal || task.attempts >= task.maxAttempts;
+      // Manager research creates its own deterministic Job; the original task row may not carry jobId.
+      const failedJob=await getJob(task.ownerUserId,`job_${task.id}`).catch(()=>null);
+      const failureJobId=failedJob && failedJob.status!=='COMPLETED' ? failedJob.id : undefined;
+      if (isFinalAttempt && failureJobId) {
+        await updateJobRuntime(task.ownerUserId, failureJobId, { status: 'FAILED_FINAL', currentStage: 'Background work failed' }).catch(() => undefined);
         await appendJobEvent({
           ownerUserId: task.ownerUserId,
-          jobId: task.jobId,
+          jobId: failureJobId,
           ...(task.workerId ? { workerId: task.workerId } : {}),
           eventType: 'job.failed',
           title: 'Background Job failed',
-          summary: 'The Worker exhausted its permitted attempts. No financial authority was widened and no automatic financial action was taken.',
+          summary: 'The Worker could not continue this research. No financial authority was widened and no automatic financial action was taken.',
           status: 'FAILED_FINAL',
           eventId: `evt_job_failed_${task.id}`,
         }).catch(() => undefined);
       }
-      const response = message === 'AI_DAILY_COST_LIMIT_REACHED'
+      const response = message === 'AI_DAILY_COST_LIMIT_REACHED' || message === 'AI_MAX_CALLS_PER_TASK_REACHED'
         ? 'AgentPlace reached its configured AI usage ceiling. This run stopped; your request remains saved.'
-        : isFinalAttempt
+        : terminal && message.includes('research_output_truncated')
+          ? 'The research model stopped before completing its report. Your request remains saved. AgentPlace did not repeat the same incomplete generation or publish it as verified work. Check task status for details.'
+        : terminal
+          ? 'AgentPlace intelligence is temporarily unavailable because a provider rejected the request. Your request is saved. Adding AgentPlace credits will not resolve a provider-side failure.'
+          : isFinalAttempt
           ? 'AgentPlace could not complete this intelligence run after its permitted attempts. This run has stopped, and your request is saved. Check task status or choose another available model for a new request.'
           : 'AgentPlace could not complete this intelligence attempt. Your request is saved and the Worker will retry within its configured limit.';
-      await addAssistantMessage(task.ownerUserId, task.conversationId, response, undefined, task.jobId, `msg_task_failure_${task.id}_${task.attempts}`).catch(() => undefined);
+      await addAssistantMessage(task.ownerUserId, task.conversationId, response, undefined, failureJobId ?? task.jobId, `msg_task_failure_${task.id}_${task.attempts}`).catch(() => undefined);
       logger.error('Intelligence task failed', { attempt: task.attempts, final: isFinalAttempt, error: message }, { traceId, taskId: task.id, ...(task.jobId ? { jobId: task.jobId } : {}) });
     } finally {
       clearInterval(renewLease);

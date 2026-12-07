@@ -248,8 +248,18 @@ async function defillama(invocation:IntelligenceInvocation, subject:Intelligence
   }
   if(invocation.capabilityId==='protocol.yield.read') {
     const payload=object(await fetchJson('https://yields.llama.fi/pools',{headers:headers()})); const q=subject.query.toLowerCase();
-    const pools=array(payload.data).map(object).filter((p)=>[string(p.project),string(p.symbol),string(p.chain)].some((v)=>v?.toLowerCase().includes(q))).sort((a,b)=>(number(b.tvlUsd)??0)-(number(a.tvlUsd)??0)).slice(0,10);
-    return makeEvidence(base,{status:pools.length?'verified':'unavailable',summary:pools.length?`DefiLlama returned ${pools.length} relevant yield pools; highest-TVL pool APY ${number(pools[0]?.apy)??'n/a'}%.`:'No matching DefiLlama yield pools were found.',data:{pools:jsonExcerpt(pools)},sourceUrl:'https://defillama.com/yields',limitations:['Displayed APY may include incentives and can change quickly; it is not a guarantee of return.']});
+    const network=normalizedNetwork(subject.network);
+    const pools=array(payload.data).map(object).filter((p)=>{
+      if(network&&normalizedNetwork(string(p.chain))!==network)return false;
+      const project=string(p.project)?.toLowerCase()??'';
+      const symbol=string(p.symbol)?.toLowerCase()??'';
+      return subject.kind==='protocol' ? (project===q||project.startsWith(`${q}-`)) :
+        (subject.kind==='stablecoin'||subject.kind==='token') ? symbol===q : false;
+    }).sort((a,b)=>(number(b.tvlUsd)??0)-(number(a.tvlUsd)??0)).slice(0,10)
+      .map(p=>({pool:string(p.pool)??null,project:string(p.project)??null,chain:string(p.chain)??null,symbol:string(p.symbol)??null,
+        tvlUsd:number(p.tvlUsd)??null,apy:number(p.apy)??null,apyBase:number(p.apyBase)??null,apyReward:number(p.apyReward)??null,
+        underlyingTokens:array(p.underlyingTokens).filter(v=>typeof v==='string').slice(0,8)}));
+    return makeEvidence(base,{status:pools.length?'partial':'unavailable',summary:pools.length?`DefiLlama returned ${pools.length} subject-matched yield pools. Exact lending market, asset and activity still require confirmation.`:'No matching DefiLlama yield pools were found.',data:{pools},sourceUrl:'https://defillama.com/yields',limitations:['Displayed APY may include incentives and can change quickly; it is not a guarantee of return.','Pool matches are subject-scoped observations, not verified lending-market availability or available withdrawal liquidity.']});
   }
   const payload=object(await fetchJson('https://stablecoins.llama.fi/stablecoins?includePrices=true',{headers:headers()})); const q=subject.query.toLowerCase();
   const assets=array(payload.peggedAssets).map(object); const row=assets.find((p)=>string(p.symbol)?.toLowerCase()===q)||assets.find((p)=>string(p.name)?.toLowerCase()===q)||assets.find((p)=>string(p.name)?.toLowerCase().includes(q));

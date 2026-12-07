@@ -217,8 +217,9 @@ export async function updateJobOrchestrationStep(ownerUserId:string,jobId:string
 }
 
 export async function completeIntelligenceTask(id:string):Promise<void>{ await getDatabasePool().query(`UPDATE intelligence_task SET status='completed',completed_at=now(),lease_until=NULL,updated_at=now() WHERE id=$1`,[id]); }
-export async function failIntelligenceTask(id:string,error:string):Promise<void>{
-  await getDatabasePool().query(`UPDATE intelligence_task SET status=CASE WHEN attempts < max_attempts THEN 'queued' ELSE 'failed' END,last_error=$2,lease_until=NULL,completed_at=CASE WHEN attempts >= max_attempts THEN now() ELSE NULL END,updated_at=now() WHERE id=$1`,[id,error.slice(0,2000)]);
+export async function failIntelligenceTask(id:string,error:string,attempt:number,terminal=false):Promise<boolean>{
+  const result=await getDatabasePool().query(`UPDATE intelligence_task SET status=CASE WHEN NOT $4::boolean AND attempts < max_attempts THEN 'queued' ELSE 'failed' END,last_error=$2,lease_until=NULL,completed_at=CASE WHEN $4::boolean OR attempts >= max_attempts THEN now() ELSE NULL END,updated_at=now() WHERE id=$1 AND attempts=$3 AND status='running' AND lease_until>now() RETURNING id`,[id,error.slice(0,2000),attempt,terminal]);
+  return !!result.rows[0];
 }
 
 export async function updateJobRuntime(ownerUserId:string,jobId:string,args:{status?:JobStatus;currentStage?:string;stageId?:string;stageStatus?:'done'|'active'|'pending'}):Promise<void>{

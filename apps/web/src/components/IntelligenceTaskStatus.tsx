@@ -4,11 +4,12 @@ import { AgentPlaceMark } from './AgentPlaceBrand';
 
 function failureExplanation(error: string | undefined): string {
   const message = (error ?? '').toLowerCase();
-  if (/quota|billing|insufficient_quota/.test(message)) return 'The selected AI provider has reached its quota or billing limit. Choose another available model or check its API usage.';
+  if (/provider_billing_unavailable|credit_balance_exhausted|insufficient_quota|credit balance is too low/.test(message)) return 'An intelligence provider reported a billing or quota restriction. AgentPlace service credits are separate; adding them will not resolve this provider error. Your request is saved.';
   if (/provider_http_429|rate.limit|too many requests/.test(message)) return 'The selected AI provider is rate limiting requests. Choose another available model or try later.';
   if (/provider_http_50|service.unavailable|high demand|overload/.test(message)) return 'The selected AI provider is temporarily unavailable. Choose another available model or try later.';
   if (/provider_http_401|invalid.api.key|authentication/.test(message)) return 'The AI provider rejected its server-side credential. Check the Worker service configuration.';
   if (/provider_http_404|model.*not found/.test(message)) return 'The requested AI model was not available. Check the configured model ID.';
+  if (/research_output_truncated|research model stopped before completing/.test(message)) return /reason=max_output_tokens/.test(message) ? 'The research model exhausted its generation budget. Your request is saved; incomplete output was not published.' : 'The research model stopped before completing its report. Your request is saved; incomplete output was not published.';
   if (/provider_timeout|timed out/.test(message)) return 'The AI provider did not respond in time.';
   if (/AI_MAX_CALLS_PER_TASK_REACHED|ai_daily_cost_limit_reached/i.test(error ?? '')) return 'AgentPlace reached a configured AI usage limit.';
   return 'The AI task failed. Check the Worker deployment logs for its task ID.';
