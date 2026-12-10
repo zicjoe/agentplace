@@ -1,3 +1,9 @@
+# M17-R3 review candidate — Intelligent model routing and provider resilience
+
+- Add explicit provider enablement, shared observed cooldowns and error-aware Auto fallback.
+- Opt-in narrow fast Manager canary; retain balanced research and existing authority boundaries.
+- R2 production metering baseline preserved; live quality and cost acceptance pending.
+
 ## v0.17.0 — M17-R2 Intelligence Metering review candidate
 
 - Add migration 0030 and a durable gateway invocation ledger for Worker and API model calls, including failures, incomplete output, usage and nullable cost estimates. Preserve legacy model-run evidence and avoid duplicate accounting.

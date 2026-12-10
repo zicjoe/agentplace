@@ -5,6 +5,7 @@ import { AgentPlaceMark } from './AgentPlaceBrand';
 function failureExplanation(error: string | undefined): string {
   const message = (error ?? '').toLowerCase();
   if (/provider_billing_unavailable|credit_balance_exhausted|insufficient_quota|credit balance is too low/.test(message)) return 'An intelligence provider reported a billing or quota restriction. AgentPlace service credits are separate; adding them will not resolve this provider error. Your request is saved.';
+  if (/provider_cooldown|no_eligible_research_provider|no_provider_configured|provider_not_configured/.test(message)) return 'No suitable intelligence provider is currently available for this request. Your request is saved; try again later or choose another available model.';
   if (/provider_http_429|rate.limit|too many requests/.test(message)) return 'The selected AI provider is rate limiting requests. Choose another available model or try later.';
   if (/provider_http_50|service.unavailable|high demand|overload/.test(message)) return 'The selected AI provider is temporarily unavailable. Choose another available model or try later.';
   if (/provider_http_401|invalid.api.key|authentication/.test(message)) return 'The AI provider rejected its server-side credential. Check the Worker service configuration.';

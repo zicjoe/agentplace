@@ -6,7 +6,7 @@ import {
   type CanonicalCapability,
   type CapabilityImplementation,
 } from '@agent-place/capabilities';
-import { getDatabasePool } from '@agent-place/db';
+import { getDatabasePool, getModelProviderCooldown } from '@agent-place/db';
 import { telegraphRouterImplementations } from '@agent-place/telegraph/runtime';
 import { getWorkerCatalogVersions, listWorkerCatalog, type WorkerCatalogItem } from '@agent-place/workers';
 
@@ -419,7 +419,9 @@ export async function planRoute(args: {
     ...(args.forcedLeadWorkerId ? { forcedLeadWorkerId: args.forcedLeadWorkerId } : {}),
     ...(args.forcedSupportingWorkerIds ? { forcedSupportingWorkerIds: args.forcedSupportingWorkerIds } : {}),
   });
-  const configuredProviders = new Set<string>([...configuredResearchProviders(), ...configuredIntelligenceProviders()]);
+  const researchProviders=configuredResearchProviders();
+  const health=new Map(await Promise.all(researchProviders.map(async provider=>[provider,await getModelProviderCooldown(provider)] as const)));
+  const configuredProviders = new Set<string>([...researchProviders, ...configuredIntelligenceProviders()]);
   const providerPreference = args.preferredProvider;
   const defaultProvider = args.defaultProvider ?? 'auto';
   const capabilityRoutes: RouteCapabilityDecision[] = [];
@@ -449,6 +451,8 @@ export async function planRoute(args: {
         && (implementation.provider === 'openai' || implementation.provider === 'gemini' || implementation.provider === 'anthropic')
         && implementation.provider !== providerPreference;
       if (explicitProviderMismatch) return { implementation, eligible: false, reason: `Conversation explicitly selected ${providerPreference}; silent provider switching is disabled.` };
+      const cooldown=health.get(implementation.provider as 'openai'|'gemini'|'anthropic');
+      if(cooldown)return {implementation,eligible:false,reason:`Provider is in observed cooldown (${cooldown.reason}) until ${cooldown.retryAt}.`};
       return { implementation, ...eligibility };
     });
     const ordered = sortImplementations(rawCandidates, providerPreference, defaultProvider);

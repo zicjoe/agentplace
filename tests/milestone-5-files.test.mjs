@@ -27,7 +27,13 @@ test('Milestone 5 preserves explicit model/provider choice and allows bounded fa
   const worker = readFileSync('apps/worker/src/index.ts', 'utf8');
   assert.match(router, /silent provider switching is disabled/);
   assert.match(worker, /task\.providerPreference === 'auto'/);
-  assert.match(worker, /\.slice\(0, 2\)/);
+  // R3 replaces the historical two-provider cap with the deduplicated eligible
+  // provider set (at most the three supported providers), still subject to task budgets.
+  const routed=worker.slice(worker.indexOf('async function researchWithRouteFallback'),worker.indexOf('async function collectSpecialistResearch'));
+  assert.match(routed,/\[\.\.\.new Set\(routed\)\]/);
+  assert.match(routed,/routed.includes\(task.providerPreference\) \? \[task.providerPreference\] : \[\]/);
+  assert.match(routed,/await enforceCallLimit\(task.id\)/);
+  assert.match(routed,/if\(!attempts.length\)throw new ModelGatewayError/);
   assert.match(worker, /trying eligible fallback/);
 });
 

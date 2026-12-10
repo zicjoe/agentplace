@@ -138,10 +138,44 @@ export async function getRuntimeClassReadiness(runtimeClass: RuntimeHeartbeatCla
   return {runtimeClass,status:row.fresh?'ok':'stale',lastSeenAt:row.last_seen_at.toISOString(),serviceName:row.service_name,version:row.version,milestone:row.milestone};
 }
 
+/** Shared observed cooldown, derived from the R2 invocation ledger. A new
+ * successful provider response is evidence of reachability, not a billing probe.
+ * Ordering by dispatch time prevents an older in-flight success from clearing
+ * a newer failure. No paid health probes are issued. */
+export async function getModelProviderCooldown(provider:string,model?:string):Promise<{reason:string;retryAt:string;scope:'provider'|'model'}|null>{
+  const reset=process.env.AI_PROVIDER_HEALTH_RESET_AT?.trim();
+  const resetAt=reset&&Number.isFinite(Date.parse(reset))&&Date.parse(reset)<=Date.now()?new Date(reset).toISOString():null;
+  const result=await getDatabasePool().query<{reason:string;retry_at:Date;scope:'provider'|'model'}>(`
+    WITH recent AS (
+      SELECT model,error_code,http_status,created_at,finished_at,id FROM model_invocation
+      WHERE provider=$1 AND finished_at IS NOT NULL
+        AND created_at>=now()-interval '30 minutes' AND ($3::timestamptz IS NULL OR created_at>=$3::timestamptz)
+    ), provider_event AS (
+      SELECT error_code,finished_at,http_status FROM recent
+      WHERE error_code IN ('provider_billing_unavailable','provider_http_401') OR http_status BETWEEN 200 AND 299
+      ORDER BY created_at DESC,id DESC LIMIT 1
+    ), model_event AS (
+      SELECT error_code,finished_at,http_status FROM recent WHERE model=$2
+        AND (error_code IN ('provider_http_403','provider_http_404','provider_http_429','provider_timeout','provider_error')
+          OR http_status BETWEEN 500 AND 599 OR http_status BETWEEN 200 AND 299)
+      ORDER BY created_at DESC,id DESC LIMIT 1
+    ), cooldowns AS (
+      SELECT error_code AS reason,finished_at+interval '15 minutes' AS retry_at,'provider'::text AS scope FROM provider_event
+        WHERE error_code IN ('provider_billing_unavailable','provider_http_401')
+      UNION ALL
+      SELECT error_code AS reason,finished_at+CASE WHEN error_code IN ('provider_http_403','provider_http_404') THEN interval '10 minutes'
+        WHEN error_code='provider_http_429' THEN interval '2 minutes' ELSE interval '45 seconds' END AS retry_at,'model'::text AS scope
+        FROM model_event WHERE NOT COALESCE(http_status BETWEEN 200 AND 299,false)
+    ) SELECT reason,retry_at,scope FROM cooldowns WHERE retry_at>now() ORDER BY CASE scope WHEN 'provider' THEN 0 ELSE 1 END LIMIT 1`,[provider,model??null,resetAt]);
+  const row=result.rows[0];
+  return row?{reason:row.reason,retryAt:row.retry_at.toISOString(),scope:row.scope}:null;
+}
+
 /** Server-side attribution only. No user-supplied prompt, response or credentials
  * are written to the invocation ledger. An unfinalized row stays pending. */
 export function createModelInvocationMeter(context:{ownerUserId:string;service:'api'|'worker';operation:string;inputSource:string;taskId?:string;conversationId?:string;jobId?:string;workerId?:string;taskAttempt?:number}) {
   return {
+    checkAvailability: getModelProviderCooldown,
     async start(record:{id:string;provider:string;model:string;operation:string;inputHash:string}):Promise<void>{
       await getDatabasePool().query(`INSERT INTO model_invocation(id,owner_user_id,task_id,conversation_id,job_id,worker_id,operation,service,input_source,task_attempt,provider,model,input_hash)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,[record.id,context.ownerUserId,context.taskId??null,context.conversationId??null,context.jobId??null,context.workerId??null,context.operation,context.service,context.inputSource,context.taskAttempt??null,record.provider,record.model,record.inputHash]);

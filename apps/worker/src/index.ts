@@ -32,6 +32,8 @@ import {
 } from '@agent-place/jobs';
 import {
   generateStructured,
+  managerModelRole,
+  canFallbackModelProvider,
   getModelCatalog,
   isTerminalModelFailure,
   ModelGatewayError,
@@ -372,7 +374,10 @@ A saved prior Job report, when provided, is historical evidence only, not curren
     meter:taskMeter(task,'manager-plan',task.jobId,task.workerId),
     provider: task.providerPreference,
     ...(task.modelPreference ? { model: task.modelPreference } : {}),
-    role: 'balanced',
+    role: managerModelRole({request:user,preference:task.providerPreference,
+      fresh:context.recentMessages.length===1&&context.recentMessages[0]?.role==='user',
+      hasBoundContext:!!(task.jobId||task.workerId||task.modelPreference||resolvedWalletRequest||resolvedObjects?.selectedWorkers.length||previousReport||(task.inputSource&&task.inputSource!=='USER_MESSAGE'))}),
+    beforeAttempt:async()=>{await assertTaskLease(task);await enforceCostLimit(task.ownerUserId);await enforceCallLimit(task.id);},
     system,
     user: managerInput,
     schemaName: 'agentplace_manager_decision',
@@ -640,9 +645,10 @@ async function researchWithRouteFallback(
     .map((candidate) => candidate.provider)
     .filter((provider): provider is ModelProvider => provider === 'openai' || provider === 'gemini' || provider === 'anthropic');
   const providers: ModelProviderPreference[] = task.providerPreference === 'auto'
-    ? [...new Set(routed)].slice(0, 2)
-    : [task.providerPreference];
-  const attempts = providers.length ? providers : [task.providerPreference];
+    ? [...new Set(routed)]
+    : routed.includes(task.providerPreference) ? [task.providerPreference] : [];
+  const attempts = providers;
+  if(!attempts.length)throw new ModelGatewayError('no_eligible_research_provider','No eligible routed web-research provider is currently available.',false);
   let lastError: unknown;
   const failures:unknown[]=[];
   for (let index = 0; index < attempts.length; index += 1) {
@@ -678,7 +684,7 @@ async function researchWithRouteFallback(
           ...(run.usage.outputTokens===undefined?{}:{outputTokens:run.usage.outputTokens}),
           estimatedCostUsd:run.usage.estimatedCostUsd,latencyMs:run.latencyMs,status:'failed',errorCode:error.code});
       }
-      if(error instanceof ModelGatewayError && error.code.startsWith('metering_'))throw error;
+      if(!canFallbackModelProvider(error))throw error;
       lastError = error;
       failures.push(error);
       const hasFallback = task.providerPreference === 'auto' && index < attempts.length - 1;

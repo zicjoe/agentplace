@@ -53,6 +53,13 @@ function hasKey(provider:ModelProvider):boolean {
   return !!env('ANTHROPIC_API_KEY');
 }
 
+const MODEL_PROVIDERS = ['gemini','openai','anthropic'] as const;
+export function isModelProviderEnabled(provider:ModelProvider):boolean {
+  const allowlist=process.env.AGENTPLACE_ENABLED_MODEL_PROVIDERS;
+  return allowlist===undefined||allowlist.split(',').map(value=>value.trim()).includes(provider);
+}
+function eligibleProvider(provider:ModelProvider):boolean { return isModelProviderEnabled(provider)&&hasKey(provider); }
+
 function configuredModels(provider:ModelProvider):ModelChoice[] {
   const values: ModelChoice[] = provider==='openai'
     ? [
@@ -71,7 +78,7 @@ function configuredModels(provider:ModelProvider):ModelChoice[] {
           {provider,model:env('ANTHROPIC_MODEL_BALANCED','claude-sonnet-5'),label:'Claude · Balanced',role:'balanced'},
           {provider,model:env('ANTHROPIC_MODEL_REASONING','claude-opus-5'),label:'Claude · Reasoning',role:'reasoning'},
         ];
-  return values.filter((item,index,array)=>array.findIndex((candidate)=>candidate.model===item.model)===index);
+  return values;
 }
 
 export function getModelCatalog():ModelCatalog {
@@ -79,21 +86,49 @@ export function getModelCatalog():ModelCatalog {
   const defaultProvider:ModelProviderPreference = raw==='openai'||raw==='gemini'||raw==='anthropic'?raw:'auto';
   return {
     defaultProvider, autoLabel:'AgentPlace Auto',
-    providers:(['gemini','openai','anthropic'] as const).map((provider)=>({provider,configured:hasKey(provider),models:configuredModels(provider)})),
+    providers:MODEL_PROVIDERS.map((provider)=>({provider,configured:eligibleProvider(provider),models:configuredModels(provider).filter((item,index,all)=>all.findIndex(candidate=>candidate.model===item.model)===index)})),
   };
 }
 
-function chooseProvider(preference:ModelProviderPreference):ModelProvider {
-  if (preference!=='auto') {
-    if (!hasKey(preference)) throw new ModelGatewayError('provider_not_configured',`${preference} is not configured for AgentPlace.`);
-    return preference;
+export function orderedModelProviders(preference:ModelProviderPreference):ModelProvider[] {
+  if(preference!=='auto') {
+    if(!eligibleProvider(preference))throw new ModelGatewayError('provider_not_configured',`${preference} is not enabled and configured for AgentPlace.`,false);
+    return [preference];
   }
   const preferred=env('AGENTPLACE_DEFAULT_MODEL_PROVIDER','gemini');
-  if ((preferred==='gemini'||preferred==='openai'||preferred==='anthropic') && hasKey(preferred)) return preferred;
-  if (hasKey('gemini')) return 'gemini';
-  if (hasKey('openai')) return 'openai';
-  if (hasKey('anthropic')) return 'anthropic';
-  throw new ModelGatewayError('no_provider_configured','No AgentPlace model provider is configured.');
+  const providers=MODEL_PROVIDERS.filter(eligibleProvider);
+  return [...providers].sort((a,b)=>Number(b===preferred)-Number(a===preferred));
+}
+/** Rank equivalent structured fallback roles only with complete, versioned
+ * token tariffs. This synthetic workload is a ranking hint, not a cost quote. */
+function rankedStructuredProviders(preference:ModelProviderPreference,role:ModelRole):ModelProvider[]{
+  const ordered=orderedModelProviders(preference);
+  if(ordered.length<3)return ordered;
+  let pricing:Record<string,unknown>={};
+  try{pricing=object(JSON.parse(env('AI_MODEL_PRICING_JSON','{}')));}catch{return ordered;}
+  if(!diagnosticId(pricing.version))return ordered;
+  const score=(provider:ModelProvider):number|undefined=>{
+    const entry=object(object(pricing.models)[`${provider}/${selectModel(provider,undefined,role==='fast'?'balanced':role)}`]);
+    const input=num(entry.inputPerMillion),output=num(entry.outputPerMillion);
+    return input!==undefined&&output!==undefined&&input>=0&&output>=0?4000*input+1000*output:undefined;
+  };
+  const [first,...alternates]=ordered;
+  if(!alternates.every(provider=>score(provider)!==undefined))return ordered;
+  return [first!,...alternates.sort((a,b)=>score(a)!-score(b)!)];
+}
+function chooseProvider(preference:ModelProviderPreference):ModelProvider {
+  const provider=orderedModelProviders(preference)[0];
+  if(!provider)throw new ModelGatewayError('no_provider_configured','No enabled AgentPlace model provider is configured.',false);
+  return provider;
+}
+
+/** Narrow, opt-in quality canary. Never classify arbitrary financial or research
+ * prompts as low complexity based on length alone. */
+export function managerModelRole(args:{request:string;preference:ModelProviderPreference;fresh:boolean;hasBoundContext:boolean}):ModelRole {
+  if(env('AGENTPLACE_FAST_MANAGER_ENABLED')!=='true'||args.preference!=='auto'||!args.fresh||args.hasBoundContext||orderedModelProviders('auto')[0]!=='openai')return 'balanced';
+  const request=args.request.trim().toLowerCase().replace(/\s+/g,' ').replace(/[?.!]+$/,'');
+  const simple=/^(?:(?:what is|explain) (?:bitcoin|ethereum|a blockchain|blockchain|a stablecoin|stablecoins|a smart contract|smart contracts|aave|uniswap|proof of stake|proof of work)|what is bitcoin,? and why does (?:it|bitcoin) have a limited supply)$/;
+  return request.length<=160&&simple.test(request)?'fast':'balanced';
 }
 
 function selectModel(provider:ModelProvider, requested:string|undefined, role:ModelRole):string {
@@ -145,6 +180,12 @@ export function providerResponseError(status:number, body:unknown, context:strin
   return new ModelGatewayError(failureCode,
     `${failureCode}; ${context}; http=${status}${code?`; code=${code}`:''}${type?`; type=${type}`:''}${id?`; request_id=${id}`:''}`,retryable);
 }
+/** Provider failover is allowed only for availability failures or an exhausted
+ * generation budget, never a content filter, bad schema or metering failure. */
+export function canFallbackModelProvider(error:unknown):boolean {
+  if(error instanceof IncompleteResearchError)return error.reason==='max_output_tokens';
+  return error instanceof ModelGatewayError&&/^(provider_billing_unavailable|provider_cooldown|provider_not_configured|provider_http_(401|404|429|5[0-9]{2})|provider_timeout|provider_error)$/.test(error.code);
+}
 export function isTerminalModelFailure(error:unknown):boolean {
   return error instanceof ModelGatewayError && !error.retryable;
 }
@@ -152,6 +193,7 @@ export function isTerminalModelFailure(error:unknown):boolean {
 /** R2 records provider invocations separately from application-level model runs.
  * Only sanitized numeric usage and identifiers leave the gateway. */
 export interface InvocationMeter {
+  checkAvailability?(provider:ModelProvider,model:string):Promise<{reason:string;retryAt:string;scope:'provider'|'model'}|null>;
   start(record:{id:string;provider:ModelProvider;model:string;operation:string;inputHash:string}):Promise<void>;
   finish(record:{id:string;status:'completed'|'failed'|'incomplete';latencyMs:number;usage:Record<string,unknown>;estimatedCostUsd:number|null;estimateStatus:'estimated'|'partial'|'unknown';pricing:Record<string,unknown>;errorCode:string|null;requestId:string|null;responseId:string|null;httpStatus:number|null;reportedModel:string|null}):Promise<void>;
 }
@@ -239,6 +281,11 @@ export function estimateInvocation(provider:ModelProvider,model:string,usage:Rec
 }
 async function meteredCall<T>(meter:InvocationMeter|undefined,provider:ModelProvider,model:string,operation:string,inputHash:string,call:()=>Promise<ModelCallResult<T>>):Promise<ModelCallResult<T>>{
   if(!meter)return call(); // Pure gateway consumers/tests may opt out; both deployed call sites supply a meter.
+  if(meter.checkAvailability){
+    let blocked:Awaited<ReturnType<NonNullable<InvocationMeter['checkAvailability']>>>;
+    try{blocked=await meter.checkAvailability(provider,model);}catch{throw new ModelGatewayError('metering_health_failed','Intelligence usage ledger is unavailable; no provider request was sent.',false);}
+    if(blocked)throw new ModelGatewayError('provider_cooldown',`provider_cooldown; provider=${provider}; model=${model}; scope=${blocked.scope}; reason=${blocked.reason}; retry_at=${blocked.retryAt}`,false);
+  }
   const id=`mi_${randomUUID()}`,started=Date.now(),observation:MeterObservation={};
   try{await meter.start({id,provider,model,operation,inputHash});}catch{throw new ModelGatewayError('metering_start_failed','Intelligence usage ledger unavailable; no provider request was sent.',false);}
   let result:ModelCallResult<T>|undefined;let failure:unknown;
@@ -376,8 +423,42 @@ async function callAnthropicStructured(model:string,system:string,user:string,sc
   });
 }
 
-export async function generateStructured<T>(args:{provider?:ModelProviderPreference;model?:string;role?:ModelRole;system:string;user:string;schemaName:string;schema:Record<string,unknown>;meter?:InvocationMeter}):Promise<ModelCallResult<T>> {
-  const provider=chooseProvider(args.provider??'auto'); const model=selectModel(provider,args.model,args.role??'balanced');
+interface StructuredArgs {
+  provider?:ModelProviderPreference;model?:string;role?:ModelRole;system:string;user:string;schemaName:string;schema:Record<string,unknown>;meter?:InvocationMeter;
+  beforeAttempt?:()=>Promise<void>;
+}
+export async function generateStructured<T>(args:StructuredArgs):Promise<ModelCallResult<T>> {
+  const preference=args.provider??'auto';
+  const providers=rankedStructuredProviders(preference,args.role??'balanced');
+  if(!providers.length)throw new ModelGatewayError('no_provider_configured','No enabled AgentPlace model provider is configured.',false);
+  const failures:ModelGatewayError[]=[];
+  for(const [index,provider] of providers.entries()){
+    // Only the approved OpenAI fast Manager canary may use fast automatically.
+    // An alternate provider keeps balanced unless the caller explicitly chose a role.
+    const role=args.role==='fast'&&preference==='auto'&&index>0?'balanced':args.role??'balanced';
+    const model=selectModel(provider,args.model,role);
+    try{
+      await args.beforeAttempt?.();
+      return await generateStructuredOnce<T>(args,provider,model);
+    }catch(error){
+      if(preference!=='auto'||args.model||!canFallbackModelProvider(error))throw error;
+      if(!(error instanceof ModelGatewayError))throw error;
+      failures.push(error);
+      // A missing/cooling fast model may use its distinct balanced model once.
+      // Never retry a provider-wide billing/authentication failure on another model.
+      if(role==='fast'&&['provider_http_404','provider_http_429','provider_cooldown'].includes(error.code)&&!error.message.includes('scope=provider')){
+        const balanced=selectModel(provider,undefined,'balanced');
+        if(balanced!==model){
+          try{await args.beforeAttempt?.();return await generateStructuredOnce<T>(args,provider,balanced);}
+          catch(fallbackError){if(!(fallbackError instanceof ModelGatewayError)||!canFallbackModelProvider(fallbackError))throw fallbackError;failures.push(fallbackError);}
+        }
+      }
+    }
+  }
+  if(failures.length===1)throw failures[0]!;
+  throw new ModelGatewayError('structured_routing_failed',`structured_routing_failed; ${failures.map(error=>error.message.slice(0,400)).join(' | ')}`,!failures.every(isTerminalModelFailure));
+}
+async function generateStructuredOnce<T>(args:StructuredArgs,provider:ModelProvider,model:string):Promise<ModelCallResult<T>> {
   const input=`${args.system}\n${args.user}`; const inputHash=createHash('sha256').update(input).digest('hex'); const started=Date.now();
   return meteredCall(args.meter,provider,model,args.schemaName,inputHash,async()=>{
   const payload=provider==='openai'

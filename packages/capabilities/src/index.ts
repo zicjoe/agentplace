@@ -76,7 +76,8 @@ export function configuredResearchProviders(): Array<'openai'|'gemini'|'anthropi
   if (process.env.OPENAI_API_KEY?.trim()) providers.push('openai');
   if (process.env.GEMINI_API_KEY?.trim()) providers.push('gemini');
   if (process.env.ANTHROPIC_API_KEY?.trim()) providers.push('anthropic');
-  return providers;
+  const allowlist=process.env.AGENTPLACE_ENABLED_MODEL_PROVIDERS;
+  return allowlist===undefined?providers:providers.filter(provider=>allowlist.split(',').map(value=>value.trim()).includes(provider));
 }
 
 export function configuredIntelligenceProviders(): string[] {
