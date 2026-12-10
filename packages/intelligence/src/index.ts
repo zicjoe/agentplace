@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { buildIntelligenceEvidencePacket } from './evidencePacket.js';
 import { getDatabasePool } from '@agent-place/db';
 import { normalizeTelegraphMappedInvocation } from '@agent-place/telegraph/runtime';
 import { pinnedTokenFor, pinnedTokenConflict, selectUnambiguousTokenCandidate, type TokenSearchCandidate } from './tokenIdentity.js';
@@ -591,19 +592,11 @@ export async function listJobIntelligenceEvidence(ownerUserId:string,jobId:strin
   return r.rows.map((row:any)=>({id:row.id,jobId:row.job_id,taskId:row.task_id,capabilityId:row.capability_id,implementationId:row.implementation_id,provider:row.provider,subjectKind:row.subject_kind,subjectQuery:row.subject_query,...(row.network?{network:row.network}:{}),...(row.address?{address:row.address}:{}),status:row.status,summary:row.summary,data:object(row.data),...(row.source_url?{sourceUrl:row.source_url}:{}),observedAt:new Date(row.observed_at).toISOString(),fetchedAt:new Date(row.fetched_at).toISOString(),...(row.freshness_seconds===null?{}:{freshnessSeconds:row.freshness_seconds}),...(row.provider_confidence===null?{}:{providerConfidence:Number(row.provider_confidence)}),...(row.derivation_version?{derivationVersion:row.derivation_version}:{}),limitations:array(row.limitations).filter((v):v is string=>typeof v==='string')}));
 }
 
+// The packet retains persisted evidence identifiers and exact provenance; raw evidence stays durable.
+export type { EvidencePacketDiagnostics } from './evidencePacket.js';
+export const intelligenceEvidencePromptPacket = buildIntelligenceEvidencePacket;
 export function intelligenceEvidencePrompt(evidence:readonly IntelligenceEvidence[]):string {
-  if(!evidence.length) return 'No structured provider intelligence was collected for this Job.';
-  return evidence.slice(0,40).map((item,index)=>[
-    `E${index+1} ${item.capabilityId} · ${item.provider} · ${item.subjectQuery} · ${item.status}`,
-    `persisted_evidence_id=${item.id} — this is actual runtime evidence; do not infer an unexecuted capability from the routable-capability list`,
-    item.summary,
-    `network=${item.network??'n/a'} address=${item.address??'n/a'} fetched_at=${item.fetchedAt} observed_at=${item.observedAt}`,
-    `provider_source_url=${item.sourceUrl??'none'} request_parameters=${JSON.stringify(item.data.requestParameters??{})}`,
-    `snapshot_fingerprint=${String(item.data.snapshotFingerprint??'none')} (same fingerprint means SAME provider observation, not independent confirmation)`,
-    `outbound_request_telemetry=${JSON.stringify(item.data.requestTelemetry??{})} (actual attempts, not a claim of billed API charges)`,
-    `data=${JSON.stringify(item.data).slice(0,3500)}`,
-    item.limitations.length?`limitations=${item.limitations.join(' | ')}`:'',
-  ].filter(Boolean).join('\n')).join('\n\n');
+  return intelligenceEvidencePromptPacket(evidence).prompt;
 }
 
 export const moduleManifest={name:'intelligence',layer:'controlled-runtime',milestone:'5B.2.3',status:'router-ordered-intelligence-fallback-with-telegraph-evidence'} as const;

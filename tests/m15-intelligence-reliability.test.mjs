@@ -88,7 +88,7 @@ test('M15 actual research paths bind retry, shared fetches, flow windows, eviden
   assert.match(intel,/body=\{chain:network,token_address:address,timeframe:'1d'\}/);
   assert.match(intel,/item\.network===base\.network && item\.address\?\.toLowerCase\(\)===base\.address\?\.toLowerCase\(\)/);
   assert.match(intel,/requestParameters:publicParameters,snapshotFingerprint/);
-  assert.match(intel,/persisted_evidence_id=/);
+  assert.match(source('packages/intelligence/src/evidencePacket.ts'),/persisted_evidence_id=/);
   assert.match(worker,/reconcileResearchRuntimeClaims\(coveredAnswer, structuredEvidence\)/);
   assert.match(worker,/MAINNET_AUTONOMY_ENABLED|contextManifest/); // existing safety/trace contract retained
   assert.match(source('.env.example'),/MAINNET_AUTONOMY_ENABLED=false/);

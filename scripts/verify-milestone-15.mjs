@@ -18,8 +18,11 @@ const root=JSON.parse(readFileSync('package.json','utf8'));
 if(!root.scripts?.['verify:milestone-15']||!root.scripts?.check?.includes('verify:milestone-15'))throw new Error('M15 verifier must be wired into pnpm check.');
 const intel=readFileSync('packages/intelligence/src/index.ts','utf8');
 const worker=readFileSync('apps/worker/src/index.ts','utf8');
-for(const needle of ['withBoundedProviderRetry(', 'singleFlight(readCache,', "timeframe:'1d'",'snapshotFingerprint','extractNansenSmartMoneyUsdFlow','provider_source_url='])
+for(const needle of ['withBoundedProviderRetry(', 'singleFlight(readCache,', "timeframe:'1d'",'snapshotFingerprint','extractNansenSmartMoneyUsdFlow'])
   if(!intel.includes(needle))throw new Error(`M15 intelligence missing ${needle}`);
+const packet=readFileSync('packages/intelligence/src/evidencePacket.ts','utf8');
+for(const needle of ['sourceUrl:item.sourceUrl??null','observedAt:item.observedAt','snapshotFingerprint:item.data.snapshotFingerprint??null','persisted_evidence_id=','outbound_request_telemetry='])
+  if(!packet.includes(needle))throw new Error(`M15 research packet provenance missing ${needle}`);
 for(const needle of ['reconcileResearchRuntimeClaims(coveredAnswer, structuredEvidence)','PERSISTED RUNTIME CAPABILITY RECORDS','structuredIntelligenceEvidence:'])
   if(!worker.includes(needle))throw new Error(`M15 Worker grounding missing ${needle}`);
 for(const filename of ['.env.example','config/environments/production-mainnet.env.example']){

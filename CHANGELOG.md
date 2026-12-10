@@ -1,3 +1,8 @@
+# M17-R4-C review candidate — Bounded structured research evidence packets
+
+- Replace arbitrary JSON slicing with exact-scope balanced evidence selection, duplicate observation suppression, whole-field/array projection and explicit budget gaps. Preserve original persisted evidence and runtime provenance.
+- Record compact packet/legacy formatter sizes and application prompt character counts on completed and returned-incomplete research runs; include read-only operator SQL. No new migration, dependency, authority, model budget or provider pricing changes. Production research quality and cost comparison pending.
+
 # M17-R4-A/B review candidate — Adaptive intelligence and compact context
 
 - Remove blanket freshness exclusion for independently classified educational Auto requests after local prior-user-history checks; retain protected-context, explicit-choice, provider-health and budget boundaries.
