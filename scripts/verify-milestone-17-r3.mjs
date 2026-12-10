@@ -5,6 +5,6 @@ requireAll(read('packages/models/src/index.ts'),['AGENTPLACE_ENABLED_MODEL_PROVI
 requireAll(read('packages/db/src/index.ts'),['getModelProviderCooldown','AI_PROVIDER_HEALTH_RESET_AT','FROM model_invocation','ORDER BY created_at DESC,id DESC','checkAvailability: getModelProviderCooldown']);
 requireAll(read('packages/capabilities/src/index.ts'),['AGENTPLACE_ENABLED_MODEL_PROVIDERS']);
 requireAll(read('packages/router/src/index.ts'),['getModelProviderCooldown(provider)','Provider is in observed cooldown']);
-requireAll(read('apps/worker/src/index.ts'),['role: managerModelRole','fresh:context.recentMessages.length===1','beforeAttempt:async()=>{await assertTaskLease(task);await enforceCostLimit(task.ownerUserId);await enforceCallLimit(task.id);}','no_eligible_research_provider','if(!canFallbackModelProvider(error))throw error']);
+requireAll(read('apps/worker/src/index.ts'),['role: routing.role','fresh:context.recentMessages.length===1','beforeAttempt:async()=>{await assertTaskLease(task);await enforceCostLimit(task.ownerUserId);await enforceCallLimit(task.id);}','no_eligible_research_provider','if(!canFallbackModelProvider(error))throw error']);
 requireAll(read('docs/MILESTONE-17-R3-MODEL-ROUTING-RESILIENCE.md'),['opt-in','single-provider','No new migration','R2','not a distributed half-open lock']);
 console.log('PASS: M17-R3 explicit provider enablement, shared ledger cooldowns, bounded Auto fallback and opt-in fast Manager routing.');

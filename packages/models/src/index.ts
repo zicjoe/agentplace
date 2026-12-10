@@ -122,14 +122,42 @@ function chooseProvider(preference:ModelProviderPreference):ModelProvider {
   return provider;
 }
 
-/** Narrow, opt-in quality canary. Never classify arbitrary financial or research
- * prompts as low complexity based on length alone. */
-export function managerModelRole(args:{request:string;preference:ModelProviderPreference;fresh:boolean;hasBoundContext:boolean}):ModelRole {
-  if(env('AGENTPLACE_FAST_MANAGER_ENABLED')!=='true'||args.preference!=='auto'||!args.fresh||args.hasBoundContext||orderedModelProviders('auto')[0]!=='openai')return 'balanced';
-  const request=args.request.trim().toLowerCase().replace(/\s+/g,' ').replace(/[?.!]+$/,'');
-  const simple=/^(?:(?:what is|explain) (?:bitcoin|ethereum|a blockchain|blockchain|a stablecoin|stablecoins|a smart contract|smart contracts|aave|uniswap|proof of stake|proof of work)|what is bitcoin,? and why does (?:it|bitcoin) have a limited supply)$/;
-  return request.length<=160&&simple.test(request)?'fast':'balanced';
+/** Local capability policy, not a claim about remote account entitlements.
+ * Keep fast restricted to explicitly supported standalone educational intent. */
+export interface ManagerRoutingInput {
+  request:string; preference:ModelProviderPreference; fresh:boolean; hasBoundContext:boolean;
+  boundReasons?:readonly string[]; recentMessageCount?:number; userMessageCount?:number;
 }
+export function managerRoutingConfiguration(){
+  const safeModel=(role:ModelRole)=>routingModelId(selectModel('openai',undefined,role));
+  const configuredDefault=env('AGENTPLACE_DEFAULT_MODEL_PROVIDER','gemini');
+  return {policyVersion:'m17-r3.1',fastEnabled:env('AGENTPLACE_FAST_MANAGER_ENABLED')==='true',
+    defaultProvider:MODEL_PROVIDERS.find(provider=>provider===configuredDefault)??'auto',
+    providers:MODEL_PROVIDERS.map(provider=>({provider,enabled:isModelProviderEnabled(provider),configured:hasKey(provider)})),
+    eligibleProviders:orderedModelProviders('auto'),fastModel:safeModel('fast'),balancedModel:safeModel('balanced'),reasoningModel:safeModel('reasoning'),
+    fastProfile:'standalone-general-education-structured',balancedProfile:'full-manager-planning',reasoningProfile:'explicit-stronger-reasoning'};
+}
+export function managerRoutingDecision(args:ManagerRoutingInput){
+  const configuration=managerRoutingConfiguration();
+  const request=args.request.trim().toLowerCase().replace(/\s+/g,' ').replace(/[?.!]+$/,'');
+  const subject='(?:bitcoin|ethereum|a blockchain|blockchain|a stablecoin|stablecoins|a smart contract|smart contracts|aave|uniswap|proof of stake|proof of work)';
+  const simple=new RegExp(`^(?:(?:what is|what are|explain) ${subject}|how does (?:bitcoin|ethereum|aave|uniswap|a blockchain|proof of stake|proof of work) work|what is bitcoin,? and why does (?:it|bitcoin) have a limited supply|what is aave and how does its lending protocol work)$`);
+  const educational=request.length<=160&&simple.test(request);
+  const blockers:string[]=[];
+  if(!configuration.fastEnabled)blockers.push('fast_feature_disabled');
+  if(args.preference!=='auto')blockers.push('explicit_provider');
+  if(!args.fresh)blockers.push('conversation_not_fresh');
+  if(args.hasBoundContext)blockers.push('bound_context');
+  if(configuration.eligibleProviders[0]!=='openai')blockers.push('openai_not_primary_eligible');
+  if(!educational)blockers.push('outside_educational_policy');
+  if(configuration.fastModel===configuration.balancedModel)blockers.push('fast_and_balanced_same_model');
+  if(configuration.fastModel==='unrecognized')blockers.push('invalid_fast_model_identifier');
+  const role:ModelRole=blockers.length?'balanced':'fast';
+  return {role,classification:educational?'standalone_education':'full_planning_required',blockers,preference:args.preference,
+    fresh:args.fresh,hasBoundContext:args.hasBoundContext,boundReasons:[...(args.boundReasons??[])],
+    recentMessageCount:args.recentMessageCount??null,userMessageCount:args.userMessageCount??null,configuration};
+}
+export function managerModelRole(args:ManagerRoutingInput):ModelRole {return managerRoutingDecision(args).role;}
 
 function selectModel(provider:ModelProvider, requested:string|undefined, role:ModelRole):string {
   if (requested?.trim()) return requested.trim();
@@ -423,23 +451,48 @@ async function callAnthropicStructured(model:string,system:string,user:string,sc
   });
 }
 
+function routingModelId(model:string):string {
+  if(/^(?:sk[-_]|AIza|gh[pousr]_)/.test(model)||['OPENAI_API_KEY','GEMINI_API_KEY','ANTHROPIC_API_KEY'].some(name=>env(name)===model))return 'unrecognized';
+  return diagnosticId(model)??'unrecognized';
+}
+export interface StructuredRoutingEvent {
+  stage:'candidate'|'rejected'|'completed'; provider:ModelProvider; model:string;
+  path:'primary'|'provider_fallback'|'fast_model_fallback'; errorCode?:string; invocationId?:string; cooldownScope?:'provider'|'model'; cooldownReason?:string;
+}
 interface StructuredArgs {
   provider?:ModelProviderPreference;model?:string;role?:ModelRole;system:string;user:string;schemaName:string;schema:Record<string,unknown>;meter?:InvocationMeter;
   beforeAttempt?:()=>Promise<void>;
+  onRoutingEvent?:(event:StructuredRoutingEvent)=>Promise<void>;
 }
 export async function generateStructured<T>(args:StructuredArgs):Promise<ModelCallResult<T>> {
   const preference=args.provider??'auto';
   const providers=rankedStructuredProviders(preference,args.role??'balanced');
   if(!providers.length)throw new ModelGatewayError('no_provider_configured','No enabled AgentPlace model provider is configured.',false);
   const failures:ModelGatewayError[]=[];
+  const emit=async(event:StructuredRoutingEvent)=>{
+    try{await args.onRoutingEvent?.({...event,model:routingModelId(event.model)});}catch{throw new ModelGatewayError('routing_diagnostics_unavailable','Routing diagnostics could not be persisted; no automatic replay.',false);}
+  };
+  const attempt=async(provider:ModelProvider,model:string,path:StructuredRoutingEvent['path'])=>{
+    await emit({stage:'candidate',provider,model,path});
+    let result:ModelCallResult<T>;
+    try{await args.beforeAttempt?.();result=await generateStructuredOnce<T>(args,provider,model);}
+    catch(error){
+      const errorCode=error instanceof ModelGatewayError?error.code:error instanceof Error&&['AI_MAX_CALLS_PER_TASK_REACHED','AI_DAILY_COST_LIMIT_REACHED','INTELLIGENCE_TASK_LEASE_LOST'].includes(error.message)?error.message:'local_preflight_or_runtime_failure';
+      const cooldownScope=error instanceof ModelGatewayError&&error.code==='provider_cooldown'?(error.message.includes('scope=provider')?'provider':'model'):undefined;
+      const cooldownReason=cooldownScope&&error instanceof Error?diagnosticId(error.message.match(/; reason=([a-zA-Z0-9_.:-]+);/)?.[1]):undefined;
+      await emit({stage:'rejected',provider,model,path,errorCode,...(cooldownScope?{cooldownScope}:{}),...(cooldownReason?{cooldownReason}:{})});
+      throw error;
+    }
+    await emit({stage:'completed',provider,model,path,...(result.invocationId?{invocationId:result.invocationId}:{})});
+    return result;
+  };
   for(const [index,provider] of providers.entries()){
     // Only the approved OpenAI fast Manager canary may use fast automatically.
     // An alternate provider keeps balanced unless the caller explicitly chose a role.
     const role=args.role==='fast'&&preference==='auto'&&index>0?'balanced':args.role??'balanced';
     const model=selectModel(provider,args.model,role);
     try{
-      await args.beforeAttempt?.();
-      return await generateStructuredOnce<T>(args,provider,model);
+      return await attempt(provider,model,index===0?'primary':'provider_fallback');
     }catch(error){
       if(preference!=='auto'||args.model||!canFallbackModelProvider(error))throw error;
       if(!(error instanceof ModelGatewayError))throw error;
@@ -449,7 +502,7 @@ export async function generateStructured<T>(args:StructuredArgs):Promise<ModelCa
       if(role==='fast'&&['provider_http_404','provider_http_429','provider_cooldown'].includes(error.code)&&!error.message.includes('scope=provider')){
         const balanced=selectModel(provider,undefined,'balanced');
         if(balanced!==model){
-          try{await args.beforeAttempt?.();return await generateStructuredOnce<T>(args,provider,balanced);}
+          try{return await attempt(provider,balanced,'fast_model_fallback');}
           catch(fallbackError){if(!(fallbackError instanceof ModelGatewayError)||!canFallbackModelProvider(fallbackError))throw fallbackError;failures.push(fallbackError);}
         }
       }

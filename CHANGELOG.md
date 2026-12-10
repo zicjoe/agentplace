@@ -1,3 +1,9 @@
+# M17-R3.1 review candidate — Manager routing diagnostics and selection policy
+
+- Add migration 0031 to preserve redacted per-attempt Manager selection decisions and candidate/fallback outcomes, independently of paid invocation evidence.
+- Expose the loaded Worker configuration in runtime heartbeat metadata without provider probes. Extend the narrow educational canary to exact additional standalone questions; retain context and explicit model guards.
+- No changes to financial authority, provider credentials, research limits, dependencies, or cost tariffs. Live model selection and quality acceptance remain pending.
+
 # M17-R3 review candidate — Intelligent model routing and provider resilience
 
 - Add explicit provider enablement, shared observed cooldowns and error-aware Auto fallback.
