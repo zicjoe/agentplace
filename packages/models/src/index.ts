@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID, createHash } from 'node:crypto';
 
 export type ModelProvider = 'openai' | 'gemini' | 'anthropic';
 export type ModelProviderPreference = 'auto' | ModelProvider;
@@ -30,6 +31,7 @@ export interface ModelCallResult<T> {
   usage: ModelUsage;
   latencyMs: number;
   inputHash: string;
+  invocationId?: string;
 }
 
 export interface ResearchSource { url: string; title: string; }
@@ -147,6 +149,113 @@ export function isTerminalModelFailure(error:unknown):boolean {
   return error instanceof ModelGatewayError && !error.retryable;
 }
 
+/** R2 records provider invocations separately from application-level model runs.
+ * Only sanitized numeric usage and identifiers leave the gateway. */
+export interface InvocationMeter {
+  start(record:{id:string;provider:ModelProvider;model:string;operation:string;inputHash:string}):Promise<void>;
+  finish(record:{id:string;status:'completed'|'failed'|'incomplete';latencyMs:number;usage:Record<string,unknown>;estimatedCostUsd:number|null;estimateStatus:'estimated'|'partial'|'unknown';pricing:Record<string,unknown>;errorCode:string|null;requestId:string|null;responseId:string|null;httpStatus:number|null;reportedModel:string|null}):Promise<void>;
+}
+interface MeterObservation { payload?:unknown; requestId?:string; httpStatus?:number; }
+const invocationObservation=new AsyncLocalStorage<MeterObservation>();
+function count(value:unknown):number|undefined { return typeof value==='number'&&Number.isSafeInteger(value)&&value>=0?value:undefined; }
+export function invocationUsage(provider:ModelProvider,payload:unknown,research:boolean):Record<string,unknown> {
+  const root=object(payload), u=object(root.usage??root.usage_metadata??root.usageMetadata);
+  const out:Record<string,unknown>={};
+  const set=(key:string,value:unknown)=>{const n=count(value);if(n!==undefined)out[key]=n;};
+  if(provider==='openai'){
+    const input=object(u.input_tokens_details), output=object(u.output_tokens_details);
+    set('inputTokens',u.input_tokens);set('outputTokens',u.output_tokens);
+    set('cachedInputTokens',input.cached_tokens);set('cacheWriteTokens',input.cache_write_tokens);
+    const writes=object(input.cache_write_tokens_details);
+    set('cacheWrite30mTokens',writes.ttl_30m_tokens);set('cacheWrite12hTokens',writes.ttl_12h_tokens);
+    set('reasoningTokens',output.reasoning_tokens);
+    const billed=count(object(object(root.tool_usage).web_search).num_requests);
+    if(billed!==undefined){set('webSearchCalls',billed);out.webSearchCountBasis='provider_reported';}
+    else if(Array.isArray(root.output)){set('webSearchCalls',array(root.output).filter(x=>object(x).type==='web_search_call').length);out.webSearchCountBasis='observed_output_items';}
+  }else if(provider==='anthropic'){
+    const base=count(u.input_tokens), cached=count(u.cache_read_input_tokens), written=count(u.cache_creation_input_tokens);
+    set('uncachedInputTokens',base);set('cachedInputTokens',cached);set('cacheWriteTokens',written);
+    if(base!==undefined)set('inputTokens',base+(cached??0)+(written??0));
+    set('outputTokens',u.output_tokens);const creation=object(u.cache_creation);
+    set('cacheWrite5mTokens',creation.ephemeral_5m_input_tokens);set('cacheWrite1hTokens',creation.ephemeral_1h_input_tokens);
+    const tools=object(u.server_tool_use);set('webSearchCalls',tools.web_search_requests);set('webFetchCalls',tools.web_fetch_requests);
+    if(out.webSearchCalls!==undefined)out.webSearchCountBasis='provider_reported';
+  }else{
+    set('inputTokens',u.total_input_tokens??u.prompt_token_count??u.promptTokenCount??u.input_tokens);
+    set('outputTokens',u.total_output_tokens??u.candidates_token_count??u.candidatesTokenCount??u.output_tokens);
+    set('cachedInputTokens',u.total_cached_tokens??u.cachedContentTokenCount);
+    set('reasoningTokens',u.total_thought_tokens??u.thoughtsTokenCount);
+    set('toolUseTokens',u.total_tool_use_tokens??u.toolUsePromptTokenCount);
+    // Grounded responses do not necessarily reveal the billable query count.
+    set('webSearchCalls',object(u.tool_usage).google_search_requests);
+    if(out.webSearchCalls!==undefined)out.webSearchCountBasis='provider_reported';
+  }
+  if(!research&&out.webSearchCalls===undefined&&Object.keys(u).length>0){out.webSearchCalls=0;out.webSearchCountBasis='no_search_requested';}
+  return out;
+}
+/** Exact model rates must be explicitly configured. Legacy provider-wide rates
+ * are useful only as a labeled partial estimate, never as a reconciled bill. */
+export function estimateInvocation(provider:ModelProvider,model:string,usage:Record<string,unknown>,research:boolean):{estimatedCostUsd:number|null;estimateStatus:'estimated'|'partial'|'unknown';pricing:Record<string,unknown>} {
+  let config:Record<string,unknown>={};try{config=object(JSON.parse(env('AI_MODEL_PRICING_JSON','{}')));}catch{/* Unknown pricing, never zero by default. */}
+  const version=diagnosticId(config.version), exact=object(object(config.models)[`${provider}/${model}`]);
+  const rate=(key:string):number|undefined=>{const n=version?exact[key]:undefined;return typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=1_000_000?n:undefined;};
+  const legacy=(suffix:string):number|undefined=>{const v=Number(env(`${provider.toUpperCase()}_${suffix}`,'0'));return Number.isFinite(v)&&v>0&&v<=1_000_000?v:undefined;};
+  const hasExact=!!version&&Object.keys(exact).length>0;
+  const inputRate=hasExact?rate('inputPerMillion'):legacy('INPUT_USD_PER_MILLION');
+  const outputRate=hasExact?rate('outputPerMillion'):legacy('OUTPUT_USD_PER_MILLION');
+  const pricing:Record<string,unknown>={basis:hasExact?'exact_model_config':'legacy_provider_or_missing',version:hasExact?version:null,provider,model};
+  let total=0,known=0,missing=!hasExact;
+  const add=(key:string,n:number|undefined,r:number|undefined,divisor=1_000_000)=>{if(n===0)return;if(n===undefined||r===undefined){missing=true;return;}total+=n*r/divisor;known++;pricing[key]=r;};
+  const input=count(usage.inputTokens), output=count(usage.outputTokens), cached=count(usage.cachedInputTokens), written=count(usage.cacheWriteTokens);
+  if(provider==='anthropic'){
+    add('inputPerMillion',count(usage.uncachedInputTokens),inputRate);
+    add('cachedInputPerMillion',cached,hasExact?rate('cachedInputPerMillion'):undefined);
+    const w5=count(usage.cacheWrite5mTokens),w1=count(usage.cacheWrite1hTokens);
+    if(written===0){}else if(written!==undefined&&w5!==undefined&&w1!==undefined&&w5+w1===written){add('cacheWrite5mPerMillion',w5,rate('cacheWrite5mPerMillion'));add('cacheWrite1hPerMillion',w1,rate('cacheWrite1hPerMillion'));}else missing=true;
+  }else{
+    if(input!==undefined&&cached!==undefined&&cached<=input){
+      // OpenAI cache-write tokens may use a separate rate. Avoid counting them twice.
+      const write30=count(usage.cacheWrite30mTokens),write12=count(usage.cacheWrite12hTokens);
+      const writes=provider==='openai'?(written??0):0;
+      if(writes>input-cached){missing=true;}else{
+        add('inputPerMillion',input-cached-writes,inputRate);add('cachedInputPerMillion',cached,rate('cachedInputPerMillion'));
+        if(writes>0){if(write30!==undefined&&write12!==undefined&&write30+write12===writes){add('cacheWrite30mPerMillion',write30,rate('cacheWrite30mPerMillion'));add('cacheWrite12hPerMillion',write12,rate('cacheWrite12hPerMillion'));}else missing=true;}
+      }
+    }else {add('inputPerMillion',input,inputRate);missing=true;}
+    if(provider==='gemini')add('toolInputPerMillion',count(usage.toolUseTokens),inputRate);
+  }
+  add('outputPerMillion',output,outputRate);
+  // OpenAI reasoning is included in output; Gemini reports thoughts separately.
+  if(provider==='gemini')add('reasoningPerMillion',count(usage.reasoningTokens),outputRate);
+  if(research){add('webSearchPerCall',count(usage.webSearchCalls),rate('webSearchPerCall'),1);if(usage.webSearchCountBasis!=='provider_reported')missing=true;
+    // Search content/grounding charges and other native tools can differ by model.
+    // Do not claim completeness without an operator-verified tariff declaration.
+    if(exact.researchTariffComplete!==true)missing=true;
+    if(provider==='anthropic'&&count(usage.webFetchCalls)!==undefined)add('webFetchPerCall',count(usage.webFetchCalls),rate('webFetchPerCall'),1);
+  }
+  if(input===undefined||output===undefined)missing=true;
+  if(!Number.isFinite(total)||total>=1e10)return {estimatedCostUsd:null,estimateStatus:'unknown',pricing};
+  return {estimatedCostUsd:known>0?Math.round(total*1e8)/1e8:(!missing&&input===0&&output===0?0:null),estimateStatus:known>0?(missing?'partial':'estimated'):(!missing&&input===0&&output===0?'estimated':'unknown'),pricing};
+}
+async function meteredCall<T>(meter:InvocationMeter|undefined,provider:ModelProvider,model:string,operation:string,inputHash:string,call:()=>Promise<ModelCallResult<T>>):Promise<ModelCallResult<T>>{
+  if(!meter)return call(); // Pure gateway consumers/tests may opt out; both deployed call sites supply a meter.
+  const id=`mi_${randomUUID()}`,started=Date.now(),observation:MeterObservation={};
+  try{await meter.start({id,provider,model,operation,inputHash});}catch{throw new ModelGatewayError('metering_start_failed','Intelligence usage ledger unavailable; no provider request was sent.',false);}
+  let result:ModelCallResult<T>|undefined;let failure:unknown;
+  try{result=await invocationObservation.run(observation,call);}catch(error){failure=error;}
+  const payload=object(observation.payload),reportedModel=diagnosticId(payload.model)??null;
+  const usage=invocationUsage(provider,observation.payload,operation==='web-research');
+  const cost=estimateInvocation(provider,reportedModel??model,usage,operation==='web-research');
+  const incomplete=failure instanceof IncompleteResearchError||(failure instanceof ModelGatewayError&&failure.code==='structured_output_incomplete')||payload.status==='incomplete'||payload.stop_reason==='max_tokens';
+  try{await meter.finish({id,status:incomplete?'incomplete':result?'completed':'failed',latencyMs:Date.now()-started,usage,...cost,
+    errorCode:failure instanceof ModelGatewayError?failure.code:failure?'unclassified_gateway_failure':null,
+    requestId:observation.requestId??diagnosticId(payload.request_id)??null,responseId:diagnosticId(payload.id)??null,httpStatus:observation.httpStatus??null,reportedModel});}
+  catch{throw new ModelGatewayError('metering_finalize_failed','Provider invocation was recorded but its final usage needs reconciliation. No automatic replay.',false);}
+  if(failure){if(failure instanceof IncompleteResearchError)failure.run.invocationId=id;throw failure;}
+  if(!result)throw new ModelGatewayError('metering_missing_result','No model result was returned.',false);
+  return {...result,invocationId:id};
+}
+
 async function fetchJson(url:string, init:RequestInit):Promise<unknown> {
   const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),timeoutMs());
   const provider=url.includes('api.openai.com')?'openai':url.includes('api.anthropic.com')?'anthropic':'gemini';
@@ -156,12 +265,17 @@ async function fetchJson(url:string, init:RequestInit):Promise<unknown> {
   const context=`provider=${provider}; model=${diagnosticId(request.model)??'unknown'}; operation=${operation}`;
   try {
     const response=await fetch(url,{...init,signal:controller.signal});
+    const observation=invocationObservation.getStore();
+    if(observation){observation.httpStatus=response.status;const id=diagnosticId(response.headers.get('x-request-id')??response.headers.get('request-id'));if(id)observation.requestId=id;}
     const text=await response.text();
     if(!response.ok) {
       let body:unknown={}; try{body=JSON.parse(text);}catch{/* Non-JSON responses are not safe diagnostic text. */}
+      if(observation)observation.payload=body;
       throw providerResponseError(response.status,body,context,response.headers.get('x-request-id')??response.headers.get('request-id')??undefined);
     }
-    return text ? JSON.parse(text) as unknown : {};
+    const payload=text ? JSON.parse(text) as unknown : {};
+    if(observation)observation.payload=payload;
+    return payload;
   } catch(error) {
     if(error instanceof ModelGatewayError) throw error;
     if(error instanceof Error && error.name==='AbortError') throw new ModelGatewayError('provider_timeout',`provider_timeout; ${context}`);
@@ -262,25 +376,30 @@ async function callAnthropicStructured(model:string,system:string,user:string,sc
   });
 }
 
-export async function generateStructured<T>(args:{provider?:ModelProviderPreference;model?:string;role?:ModelRole;system:string;user:string;schemaName:string;schema:Record<string,unknown>}):Promise<ModelCallResult<T>> {
+export async function generateStructured<T>(args:{provider?:ModelProviderPreference;model?:string;role?:ModelRole;system:string;user:string;schemaName:string;schema:Record<string,unknown>;meter?:InvocationMeter}):Promise<ModelCallResult<T>> {
   const provider=chooseProvider(args.provider??'auto'); const model=selectModel(provider,args.model,args.role??'balanced');
   const input=`${args.system}\n${args.user}`; const inputHash=createHash('sha256').update(input).digest('hex'); const started=Date.now();
+  return meteredCall(args.meter,provider,model,args.schemaName,inputHash,async()=>{
   const payload=provider==='openai'
     ? await callOpenAIStructured(model,args.system,args.user,args.schemaName,args.schema)
     : provider==='gemini'
       ? await callGeminiStructured(model,args.system,args.user,args.schema)
       : await callAnthropicStructured(model,args.system,args.user,args.schema);
+  const root=object(payload);
+  if(root.status==='incomplete'||root.stop_reason==='max_tokens'||array(root.candidates).some(candidate=>object(candidate).finishReason==='MAX_TOKENS'))throw new ModelGatewayError('structured_output_incomplete','Structured response stopped before completion.',false);
   const text=provider==='openai'?openAIOutputText(payload):provider==='gemini'?geminiOutputText(payload):anthropicOutputText(payload);
   if(!text) throw new ModelGatewayError('empty_model_output','Model returned no structured output.');
   let value:T; try { value=JSON.parse(text) as T; } catch { throw new ModelGatewayError('invalid_structured_output','Model returned invalid JSON.'); }
   return {provider,model,value,usage:usageFrom(provider,payload),latencyMs:Date.now()-started,inputHash};
+  });
 }
 
-export async function researchWithWeb(args:{provider?:ModelProviderPreference;model?:string;system:string;query:string}):Promise<ModelCallResult<ResearchResult>> {
+export async function researchWithWeb(args:{provider?:ModelProviderPreference;model?:string;system:string;query:string;meter?:InvocationMeter}):Promise<ModelCallResult<ResearchResult>> {
   const provider=chooseProvider(args.provider??'auto'); const model=selectModel(provider,args.model,'balanced');
   const budget=provider==='openai'?openAIResearchBudget():undefined;
   const researchSystem=budget?`${args.system}\n\nRESEARCH RESOURCE LIMIT: At most ${budget.toolCalls} web-search calls are available. Prioritize primary sources and combine closely related lookups. Reserve generation space for a complete answer, aiming for 500–800 words plus required coverage. Address every requested dimension concisely; mark unsupported claims explicitly. Do not invent findings or omit required coverage to save tokens.`:args.system;
   const inputHash=createHash('sha256').update(`${researchSystem}\n${args.query}`).digest('hex'); const started=Date.now(); let payload:unknown;
+  return meteredCall(args.meter,provider,model,'web-research',inputHash,async()=>{
   if(provider==='openai') {
     if(!budget)throw new Error('OPENAI_RESEARCH_BUDGET_MISSING');
     payload=await fetchJson('https://api.openai.com/v1/responses',{
@@ -327,6 +446,7 @@ export async function researchWithWeb(args:{provider?:ModelProviderPreference;mo
   const found=new Map<string,string>(); collectSources(payload,found);
   const sources=[...found.entries()].slice(0,24).map(([url,title])=>({url,title}));
   return {provider,model,value:{answer,sources},usage:usageFrom(provider,payload),latencyMs:Date.now()-started,inputHash};
+  });
 }
 
 export const moduleManifest={name:'models',layer:'controlled-runtime',milestone:4,status:'active'} as const;

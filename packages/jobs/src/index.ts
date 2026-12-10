@@ -229,12 +229,12 @@ export async function updateJobRuntime(ownerUserId:string,jobId:string,args:{sta
   });
 }
 
-export async function recordModelRun(args:{id:string;taskId:string;ownerUserId:string;jobId?:string;workerId?:string;provider:string;model:string;taskKind:string;contextManifest:Record<string,unknown>;inputHash:string;outputSchema?:string;inputTokens?:number;outputTokens?:number;estimatedCostUsd:number;latencyMs:number;status:'completed'|'failed';errorCode?:string}):Promise<void>{
-  await getDatabasePool().query(`INSERT INTO model_run(id,task_id,owner_user_id,job_id,worker_id,provider,model,task_kind,context_manifest,input_hash,output_schema,input_tokens,output_tokens,estimated_cost_usd,latency_ms,status,error_code)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,[args.id,args.taskId,args.ownerUserId,args.jobId??null,args.workerId??null,args.provider,args.model,args.taskKind,args.contextManifest,args.inputHash,args.outputSchema??null,args.inputTokens??null,args.outputTokens??null,args.estimatedCostUsd,args.latencyMs,args.status,args.errorCode??null]);
+export async function recordModelRun(args:{id:string;taskId:string;ownerUserId:string;jobId?:string;workerId?:string;provider:string;model:string;taskKind:string;contextManifest:Record<string,unknown>;inputHash:string;outputSchema?:string;inputTokens?:number;outputTokens?:number;estimatedCostUsd:number;latencyMs:number;status:'completed'|'failed';errorCode?:string;invocationId?:string}):Promise<void>{
+  await getDatabasePool().query(`INSERT INTO model_run(id,task_id,owner_user_id,job_id,worker_id,provider,model,task_kind,context_manifest,input_hash,output_schema,input_tokens,output_tokens,estimated_cost_usd,latency_ms,status,error_code,invocation_id)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,[args.id,args.taskId,args.ownerUserId,args.jobId??null,args.workerId??null,args.provider,args.model,args.taskKind,args.contextManifest,args.inputHash,args.outputSchema??null,args.inputTokens??null,args.outputTokens??null,args.estimatedCostUsd,args.latencyMs,args.status,args.errorCode??null,args.invocationId??null]);
 }
 
-export async function getDailyModelCostUsd(ownerUserId:string):Promise<number>{ const r=await getDatabasePool().query<{total:string}>(`SELECT COALESCE(sum(estimated_cost_usd),0)::text AS total FROM model_run WHERE owner_user_id=$1 AND created_at>=date_trunc('day',now())`,[ownerUserId]);return Number.parseFloat(r.rows[0]?.total??'0')||0; }
+export async function getDailyModelCostUsd(ownerUserId:string):Promise<number>{ const r=await getDatabasePool().query<{total:string}>(`SELECT COALESCE(sum(budget_observed_usd),0)::text AS total FROM model_cost_observation WHERE owner_user_id=$1 AND created_at>=date_trunc('day',now())`,[ownerUserId]);return Number.parseFloat(r.rows[0]?.total??'0')||0; }
 
 export async function addJobEvidence(ownerUserId:string,jobId:string,sources:readonly {url:string;title:string;provider:string}[]):Promise<void>{
   for(const source of sources) await getDatabasePool().query(`INSERT INTO job_evidence_source(id,job_id,owner_user_id,url,title,provider) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(job_id,url) DO UPDATE SET title=EXCLUDED.title,provider=EXCLUDED.provider,retrieved_at=now()`,[`src_${randomUUID()}`,jobId,ownerUserId,source.url,source.title,source.provider]);

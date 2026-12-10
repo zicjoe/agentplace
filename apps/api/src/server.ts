@@ -22,7 +22,7 @@ import {
   type ConversationDraft,
   type DurableConversationMessage,
 } from '@agent-place/context';
-import { checkDatabase, getRuntimeClassReadiness, getDatabasePool } from '@agent-place/db';
+import { checkDatabase, getRuntimeClassReadiness, getDatabasePool, createModelInvocationMeter } from '@agent-place/db';
 import { listCanonicalCapabilities, listCapabilityImplementations } from '@agent-place/capabilities';
 import {
   createCapabilityImport,
@@ -1030,7 +1030,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, re
   }
 
   if (url.pathname === '/api/v1/creator/workflows/builder-turn' && req.method === 'POST') {
-    await requireIdentity(req);
+    const identity=await requireIdentity(req);
     const body=asRecord(await readJson(req));
     const message=requiredString(body.message,'INVALID_CREATOR_WORKFLOW_MESSAGE',4000).trim();
     const beforeDraft=creatorWorkflowDraftFromUnknown(body.draft);
@@ -1039,6 +1039,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, re
     const allowedWorkers=supply.filter((item)=>item.type==='worker'&&item.workerDefinitionId&&item.readiness!=='unavailable').slice(0,40).map((item)=>({id:item.workerDefinitionId!,name:item.name,tagline:item.tagline}));
     try {
       const modelRun=await generateStructured<CreatorWorkflowBuilderTurnProposal>({
+        meter:createModelInvocationMeter({ownerUserId:identity.appUserId,service:'api',operation:'workflow-builder-turn',inputSource:'CREATOR_BUILDER'}),
         provider:'auto',role:'balanced',schemaName:'agentplace_creator_workflow_turn',schema:creatorWorkflowBuilderTurnSchema,
         system:creatorWorkflowBuilderSystemPrompt({draft:beforeDraft,capabilities:readCapabilities,workers:allowedWorkers}),
         user:message,
@@ -1169,6 +1170,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL, re
     const allowedWorkers=supply.filter((item)=>item.type==='worker'&&item.workerDefinitionId&&item.readiness!=='unavailable').slice(0,40).map((item)=>({id:item.workerDefinitionId!,name:item.name,tagline:item.tagline}));
     try {
       const modelRun=await generateStructured<CreatorBuilderTurnProposal>({
+        meter:createModelInvocationMeter({ownerUserId:identity.appUserId,service:'api',operation:`worker-builder-${mode}`,inputSource:'CREATOR_BUILDER',workerId}),
         provider:'auto',role:'balanced',schemaName:'agentplace_creator_builder_turn',schema:creatorBuilderTurnSchema,
         system:creatorBuilderSystemPrompt({mode,draft:beforeDraft,capabilities:readCapabilities,workers:allowedWorkers,recentMessages}),
         user:message,

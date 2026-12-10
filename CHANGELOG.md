@@ -1,3 +1,9 @@
+## v0.17.0 — M17-R2 Intelligence Metering review candidate
+
+- Add migration 0030 and a durable gateway invocation ledger for Worker and API model calls, including failures, incomplete output, usage and nullable cost estimates. Preserve legacy model-run evidence and avoid duplicate accounting.
+- Record exact-model pricing snapshots when configured, known-versus-unknown cost semantics, operator read-only SQL diagnostics, and R2 production acceptance guidance.
+- No financial authority, service-credit debit, provider selection or research generation ceiling changes. Provider invoice reconciliation and full budget reservations remain pending.
+
 ## M17-R1 — Research completion hotfix (review candidate)
 
 - Separate OpenAI web-research generation from planning, bound native tool calls, preserve incomplete-response usage, and stop identical incomplete retries when no eligible fallback exists.

@@ -137,3 +137,19 @@ export async function getRuntimeClassReadiness(runtimeClass: RuntimeHeartbeatCla
   if(!row)return {runtimeClass,status:'unknown'};
   return {runtimeClass,status:row.fresh?'ok':'stale',lastSeenAt:row.last_seen_at.toISOString(),serviceName:row.service_name,version:row.version,milestone:row.milestone};
 }
+
+/** Server-side attribution only. No user-supplied prompt, response or credentials
+ * are written to the invocation ledger. An unfinalized row stays pending. */
+export function createModelInvocationMeter(context:{ownerUserId:string;service:'api'|'worker';operation:string;inputSource:string;taskId?:string;conversationId?:string;jobId?:string;workerId?:string;taskAttempt?:number}) {
+  return {
+    async start(record:{id:string;provider:string;model:string;operation:string;inputHash:string}):Promise<void>{
+      await getDatabasePool().query(`INSERT INTO model_invocation(id,owner_user_id,task_id,conversation_id,job_id,worker_id,operation,service,input_source,task_attempt,provider,model,input_hash)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,[record.id,context.ownerUserId,context.taskId??null,context.conversationId??null,context.jobId??null,context.workerId??null,context.operation,context.service,context.inputSource,context.taskAttempt??null,record.provider,record.model,record.inputHash]);
+    },
+    async finish(record:{id:string;status:string;latencyMs:number;usage:Record<string,unknown>;estimatedCostUsd:number|null;estimateStatus:string;pricing:Record<string,unknown>;errorCode:string|null;requestId:string|null;responseId:string|null;httpStatus:number|null;reportedModel:string|null}):Promise<void>{
+      const result=await getDatabasePool().query(`UPDATE model_invocation SET status=$3,latency_ms=$4,usage=$5,estimated_cost_usd=$6,estimate_status=$7,pricing=$8,error_code=$9,request_id=$10,response_id=$11,http_status=$12,reported_model=$13,finished_at=now()
+        WHERE id=$1 AND owner_user_id=$2 AND status='pending' RETURNING id`,[record.id,context.ownerUserId,record.status,record.latencyMs,record.usage,record.estimatedCostUsd,record.estimateStatus,record.pricing,record.errorCode,record.requestId,record.responseId,record.httpStatus,record.reportedModel]);
+      if(!result.rowCount)throw new Error('MODEL_INVOCATION_FINALIZATION_CONFLICT');
+    },
+  };
+}

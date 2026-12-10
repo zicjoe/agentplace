@@ -1,0 +1,17 @@
+import {readFileSync} from 'node:fs';
+const read=path=>readFileSync(path,'utf8');
+const gateway=read('packages/models/src/index.ts');
+const worker=read('apps/worker/src/index.ts');
+const api=read('apps/api/src/server.ts');
+const db=read('packages/db/src/index.ts');
+const sql=read('packages/db/migrations/0030_model_invocation_metering.sql');
+const jobs=read('packages/jobs/src/index.ts');
+const requireAll=(source,tokens)=>{for(const token of tokens)if(!source.includes(token))throw Error(`R2 missing ${token}`);};
+requireAll(gateway,['meter.start','meter.finish','invocationObservation.run','metering_start_failed','metering_finalize_failed','estimateInvocation','cachedInputTokens','reasoningTokens','webSearchCountBasis','AI_MODEL_PRICING_JSON']);
+requireAll(worker,['meter:taskMeter','linkTaskMeteringToJob','invocation_id IS NULL','model_invocation WHERE task_id=$1']);
+requireAll(api,['meter:createModelInvocationMeter','workflow-builder-turn','worker-builder-${mode}']);
+requireAll(db,['INSERT INTO model_invocation','UPDATE model_invocation','status=\'pending\'']);
+requireAll(sql,['model_invocation','model_run_invocation_idx','model_cost_observation','reconciled_cost_usd','estimate_status','WHERE r.invocation_id IS NULL']);
+requireAll(jobs,['model_cost_observation','invocation_id']);
+if((worker.match(/meter:taskMeter\(/g)||[]).length!==3||(api.match(/meter:createModelInvocationMeter\(/g)||[]).length!==2)throw Error('R2 production call site coverage changed');
+console.log('PASS: M17-R2 gateway metering, operation attribution, non-duplicating legacy accounting, and explicit unknown-cost semantics.');

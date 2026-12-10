@@ -23,7 +23,7 @@
     "test": "node --test tests/*.test.mjs",
     "verify:repo": "node scripts/verify-repository-foundation.mjs",
     "verify:milestone-1": "node scripts/verify-milestone-1.mjs",
-    "check": "pnpm clean && pnpm format:check && pnpm lint && pnpm typecheck && pnpm build && pnpm test && pnpm security:secrets && pnpm verify:repo && pnpm verify:milestone-1 && pnpm verify:milestone-2 && pnpm verify:milestone-3 && pnpm verify:milestone-4 && pnpm verify:milestone-5 && pnpm verify:milestone-5b1 && pnpm verify:milestone-5b2 && pnpm verify:milestone-6 && pnpm verify:milestone-7 && pnpm verify:milestone-8 && pnpm verify:milestone-9 && pnpm verify:milestone-10 && pnpm verify:milestone-11 && pnpm verify:milestone-12 && pnpm verify:milestone-13 && pnpm verify:milestone-14 && pnpm verify:milestone-15 && pnpm verify:milestone-16 && pnpm verify:milestone-17 && pnpm verify:milestone-17-stage2a && pnpm verify:milestone-17-stage2a1 && pnpm verify:milestone-17-stage2b && pnpm verify:milestone-17-stage2c && pnpm verify:milestone-17-stage2c-direct-worker && pnpm verify:milestone-17-stage2cb && pnpm verify:milestone-17-stage2cc && pnpm verify:milestone-17-stage2d && pnpm verify:milestone-17-stage2da1 && pnpm verify:milestone-17-stage2da2",
+    "check": "pnpm clean && pnpm format:check && pnpm lint && pnpm typecheck && pnpm build && pnpm test && pnpm security:secrets && pnpm verify:repo && pnpm verify:milestone-1 && pnpm verify:milestone-2 && pnpm verify:milestone-3 && pnpm verify:milestone-4 && pnpm verify:milestone-5 && pnpm verify:milestone-5b1 && pnpm verify:milestone-5b2 && pnpm verify:milestone-6 && pnpm verify:milestone-7 && pnpm verify:milestone-8 && pnpm verify:milestone-9 && pnpm verify:milestone-10 && pnpm verify:milestone-11 && pnpm verify:milestone-12 && pnpm verify:milestone-13 && pnpm verify:milestone-14 && pnpm verify:milestone-15 && pnpm verify:milestone-16 && pnpm verify:milestone-17 && pnpm verify:milestone-17-stage2a && pnpm verify:milestone-17-stage2a1 && pnpm verify:milestone-17-stage2b && pnpm verify:milestone-17-stage2c && pnpm verify:milestone-17-stage2c-direct-worker && pnpm verify:milestone-17-stage2cb && pnpm verify:milestone-17-stage2cc && pnpm verify:milestone-17-stage2d && pnpm verify:milestone-17-stage2da1 && pnpm verify:milestone-17-stage2da2 && pnpm verify:milestone-17-r2",
     "db:migrate": "pnpm --filter @agent-place/shared build && pnpm --filter @agent-place/db migrate",
     "auth:migrate": "pnpm --filter @agent-place/shared build && pnpm --filter @agent-place/db build && pnpm --filter @agent-place/auth migrate",
     "migrate": "pnpm db:migrate && pnpm auth:migrate",
@@ -63,7 +63,8 @@
     "verify:milestone-17-stage2cc": "node scripts/verify-milestone-17-stage2cc.mjs",
     "verify:milestone-17-stage2d": "node scripts/verify-milestone-17-stage2d.mjs",
     "verify:milestone-17-stage2da1": "node scripts/verify-milestone-17-stage2da1.mjs",
-    "verify:milestone-17-stage2da2": "node scripts/verify-milestone-17-stage2da2.mjs"
+    "verify:milestone-17-stage2da2": "node scripts/verify-milestone-17-stage2da2.mjs",
+    "verify:milestone-17-r2": "node scripts/verify-milestone-17-r2.mjs"
   },
   "devDependencies": {
     "@types/node": "22.19.17",
