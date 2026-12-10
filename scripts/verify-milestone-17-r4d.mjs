@@ -1,0 +1,10 @@
+import {readFileSync} from 'node:fs';
+const requireAll=(path,values)=>{const source=readFileSync(path,'utf8');for(const value of values)if(!source.includes(value))throw Error(`R4-D missing ${value} in ${path}`);};
+requireAll('packages/intelligence/src/researchPlan.ts',['m17-r4d-v1','connectorScopes','thegraph-uniswap-v3-arbitrum-v1','candidate_network_unsupported','no_compatible_candidate','intelligenceDependencyRank','dependsOn','not_assessed_by_planner','outboundAttempts','no_matching_record','not provider failures']);
+requireAll('packages/intelligence/src/index.ts',['buildResearchExecutionPlan(args.subjects,args.routes)','for(const step of plan.steps)','const candidates=step.candidates','pinnedTokenConflict','persistIntelligenceEvidence(args.ownerUserId,evidence)']);
+requireAll('apps/worker/src/capabilityShortlist.ts',['defi_read_discovery','full_catalog','discovery inventory','options.bound']);
+requireAll('apps/worker/src/index.ts',['managerCapabilityContext(user,capabilities','capabilityDiscovery:','capability.effect === \'read\'','researchPlanNote:planNote','researchPlanNote:args.researchPlanNote','researchExecutionPlan: researchPlanDiagnostics','reconcileResearchRuntimeClaims(coveredAnswer, structuredEvidence)']);
+requireAll('packages/router/src/index.ts',['supportedNetworks: candidate.implementation.supportedNetworks.map','candidate.eligible']);
+requireAll('scripts/research-plan-report.sql',['BEGIN READ ONLY','researchExecutionPlan','capabilityDiscovery','model_invocation']);
+requireAll('docs/MILESTONE-17-R4D-RESEARCH-PLANNING.md',['No migration','not proof','R4-E','compatibility']);
+console.log('PASS: M17-R4-D scoped retrieval plans, connector compatibility, conservative discovery, evidence-state diagnostics and preserved routing boundaries.');

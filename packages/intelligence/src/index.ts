@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { buildResearchExecutionPlan } from './researchPlan.js';
+export { buildResearchExecutionPlan, researchPlanDiagnostics, researchPlanGapNote } from './researchPlan.js';
 import { buildIntelligenceEvidencePacket } from './evidencePacket.js';
 import { getDatabasePool } from '@agent-place/db';
 import { normalizeTelegraphMappedInvocation } from '@agent-place/telegraph/runtime';
@@ -20,6 +22,7 @@ export interface IntelligenceInvocation {
   capabilityId: string;
   implementationId: string;
   provider: string;
+  supportedNetworks?: string[];
 }
 
 export interface IntelligenceRouteInvocation {
@@ -141,14 +144,6 @@ function concentrationMetrics(rawBalances:readonly bigint[], totalSupply:bigint)
   const sorted=[...rawBalances].filter((value)=>value>=0n).sort((a,b)=>a===b?0:a>b?-1:1);
   const pct=(count:number)=>{ const sum=sorted.slice(0,count).reduce((acc,value)=>acc+value,0n); return Number((sum*1000000n)/totalSupply)/10000; };
   return {top1Pct:pct(1),top5Pct:pct(5),top10Pct:pct(10),top20Pct:pct(20),sampledHolders:sorted.length};
-}
-function intelligenceDependencyRank(capabilityId:string):number {
-  if(capabilityId==='token.deployer.analyze') return 0;
-  // The derived accumulator MUST run after all candidate Nansen flow reads,
-  // even if the Router supplies the capability routes in another order.
-  if(capabilityId==='smartmoney.accumulation.detect') return 3;
-  if(capabilityId==='wallet.activity.analyze') return 2;
-  return 1;
 }
 function bindWalletSubjectFromPriorEvidence(subject:IntelligenceSubject, prior:readonly IntelligenceEvidence[]):IntelligenceSubject {
   if(subject.kind!=='wallet'||subject.address?.trim()||!/\b(?:creator|deployer)\b/i.test(subject.query)) return subject;
@@ -497,8 +492,8 @@ async function invokeIntelligenceCandidate(args:{
 export async function collectRoutedIntelligenceWithFallback(args:{ownerUserId:string;jobId:string;taskId:string;subjects:readonly IntelligenceSubject[];routes:readonly IntelligenceRouteInvocation[]}):Promise<IntelligenceEvidence[]> {
   const ledger=new ProviderRequestLedger();
   return withProviderRequestLedger(ledger,async()=>{
-  const subjects=args.subjects.slice(0,12);
-  const routes=[...args.routes.slice(0,24)].sort((left,right)=>intelligenceDependencyRank(left.capabilityId)-intelligenceDependencyRank(right.capabilityId));
+  const plan=buildResearchExecutionPlan(args.subjects,args.routes);
+  const subjects=plan.subjects;
   const out:IntelligenceEvidence[]=[];
   const resolution=new Map<string,ResolvedToken|null>();
   const readCache=new Map<string,Promise<unknown>>(); // one collection only; no cross-Job market staleness
@@ -520,11 +515,10 @@ export async function collectRoutedIntelligenceWithFallback(args:{ownerUserId:st
       out.push(evidence);
     }
   }
-  for(const route of routes) {
-    const capability=route.capabilityId;
-    const kinds:IntelSubjectKindCompat = capability.startsWith('wallet.') ? ['wallet'] : capability.startsWith('protocol.') ? ['protocol'] : capability.startsWith('stablecoin.') ? ['stablecoin'] : ['token','stablecoin'];
-    const candidates=route.candidates.filter((candidate)=>candidate.capabilityId===capability).slice(0,8);
-    for(const rawSubject of subjects.filter((item)=>kinds.includes(item.kind)).slice(0,6)) {
+  for(const step of plan.steps) {
+      const capability=step.capabilityId;
+      const candidates=step.candidates;
+      const rawSubject=step.subject;
       const subject=bindWalletSubjectFromPriorEvidence(rawSubject,out);
       const resolved=resolution.get(`${subject.kind}:${subject.query}:${subject.network??''}:${subject.address??''}`)??null;
       const conflict=(subject.kind==='token'||subject.kind==='stablecoin')
@@ -570,7 +564,6 @@ export async function collectRoutedIntelligenceWithFallback(args:{ownerUserId:st
         out.push(evidence);
         if(evidence.status==='verified'||evidence.status==='partial') break;
       }
-    }
   }
   return out;
   });
@@ -585,7 +578,6 @@ export async function collectRoutedIntelligence(args:{ownerUserId:string;jobId:s
     routes:args.invocations.map((invocation)=>({capabilityId:invocation.capabilityId,candidates:[invocation]})),
   });
 }
-type IntelSubjectKindCompat=IntelligenceSubjectKind[];
 
 export async function listJobIntelligenceEvidence(ownerUserId:string,jobId:string):Promise<IntelligenceEvidence[]> {
   const r=await getDatabasePool().query<any>(`SELECT id,job_id,task_id,capability_id,implementation_id,provider,subject_kind,subject_query,network,address,status,summary,data,source_url,observed_at,fetched_at,freshness_seconds,provider_confidence,derivation_version,limitations FROM intelligence_evidence WHERE owner_user_id=$1 AND job_id=$2 ORDER BY fetched_at,id`,[ownerUserId,jobId]);

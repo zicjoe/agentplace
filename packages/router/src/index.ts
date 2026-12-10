@@ -41,6 +41,7 @@ export interface RouteCandidateImplementation {
   trustStatus: string;
   priority: number;
   invocationKind: string;
+  supportedNetworks?: string[];
   eligible: boolean;
   selected: boolean;
   fallbackRank?: number;
@@ -468,6 +469,7 @@ export async function planRoute(args: {
         trustStatus: candidate.implementation.trustStatus,
         priority: candidate.implementation.priority,
         invocationKind: candidate.implementation.invocationKind,
+        supportedNetworks: candidate.implementation.supportedNetworks.map(network=>canonicalizeNetworkId(network)),
         eligible: candidate.eligible,
         selected: candidate.implementation.id === selected?.id,
         ...(fallbackIndex > 0 ? { fallbackRank: fallbackIndex } : {}),

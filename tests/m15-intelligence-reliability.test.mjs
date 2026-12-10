@@ -80,7 +80,8 @@ test('M15 runtime reconciliation corrects known false identity-unavailable state
 test('M15 actual research paths bind retry, shared fetches, flow windows, evidence grounding, and financial safety', () => {
   const intel=source('packages/intelligence/src/index.ts');
   const worker=source('apps/worker/src/index.ts');
-  assert.match(intel,/if\(capabilityId==='smartmoney\.accumulation\.detect'\) return 3/);
+  assert.match(source('packages/intelligence/src/researchPlan.ts'),/if \(capabilityId === 'smartmoney\.accumulation\.detect'\) return 3/);
+  assert.match(intel,/for\(const step of plan.steps\)/);
   assert.match(intel,/withBoundedProviderRetry\(/);
   assert.match(intel,/array\(await dexScreenerJson\(url\)\)/);
   assert.match(intel,/singleFlight\(readCache,`dexscreener:/);

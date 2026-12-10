@@ -1,3 +1,8 @@
+# M17-R4-D review candidate — Subject-aware research planning
+
+- Execute bounded, deterministic capability/subject plans from Router-approved candidates; retain exact scope, eligible fallbacks and established dependency order. Prevent Uniswap V3 Arbitrum-only connector from being assigned to Aave, other versions or unsupported networks. Record planned skips separately from provider evidence.
+- Add conservative fresh read-only DeFi capability description shortlist with all canonical IDs discoverable, plus advisory requirement links and observation states in research manifests. No extra AI calls, migrations, dependencies, authority changes or model budget changes. General market resolution and deterministic coverage remain open.
+
 # M17-R4-C review candidate — Bounded structured research evidence packets
 
 - Replace arbitrary JSON slicing with exact-scope balanced evidence selection, duplicate observation suppression, whole-field/array projection and explicit budget gaps. Preserve original persisted evidence and runtime provenance.
