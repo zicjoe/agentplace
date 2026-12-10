@@ -330,11 +330,16 @@ export interface IntelligenceContext {
   worker?:{id:string;name:string;responsibility:string;mission:string;antiJobs:string[];expectedOutputs:string[];defaultApprovalBoundary:string;capabilityRequirements:string[]};
   job?:{id:string;title:string;goal:string;status:string;currentStage:string};
   recentMessages:Array<{role:ConversationRole;content:string}>;
+  // Internal routing metadata, never included in an external prompt as a block.
+  latestMessageId:string|null;
+  userMessages:Array<{id:string;role:ConversationRole;content:string}>;
 }
 
 export async function getIntelligenceContext(ownerUserId:string,conversationId:string):Promise<IntelligenceContext|null>{
   const conversation=await getConversation(ownerUserId,conversationId); if(!conversation) return null;
-  const out:IntelligenceContext={conversationId,scope:conversation.scope,recentMessages:conversation.messages.slice(-24).map((m)=>({role:m.role,content:m.content}))};
+  const out:IntelligenceContext={conversationId,scope:conversation.scope,recentMessages:conversation.messages.slice(-24).map((m)=>({role:m.role,content:m.content})),
+    latestMessageId:conversation.messages.at(-1)?.id??null,
+    userMessages:conversation.messages.filter(m=>m.role==='user').map(m=>({id:m.id,role:m.role,content:m.content}))};
   if(conversation.workerId){
     out.workerId=conversation.workerId;
     const r=await getDatabasePool().query<{id:string;name:string;responsibility:string;mission:string;anti_jobs:string[];expected_outputs:string[];default_approval_boundary:string;default_capability_requirements:string[]}>(

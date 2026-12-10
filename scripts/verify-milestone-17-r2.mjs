@@ -13,5 +13,5 @@ requireAll(api,['meter:createModelInvocationMeter','workflow-builder-turn','work
 requireAll(db,['INSERT INTO model_invocation','UPDATE model_invocation','status=\'pending\'']);
 requireAll(sql,['model_invocation','model_run_invocation_idx','model_cost_observation','reconciled_cost_usd','estimate_status','WHERE r.invocation_id IS NULL']);
 requireAll(jobs,['model_cost_observation','invocation_id']);
-if((worker.match(/meter:taskMeter\(/g)||[]).length!==3||(api.match(/meter:createModelInvocationMeter\(/g)||[]).length!==2)throw Error('R2 production call site coverage changed');
+if((worker.match(/meter:taskMeter\(/g)||[]).length!==4||(api.match(/meter:createModelInvocationMeter\(/g)||[]).length!==2)throw Error('R2 production call site coverage changed');
 console.log('PASS: M17-R2 gateway metering, operation attribution, non-duplicating legacy accounting, and explicit unknown-cost semantics.');

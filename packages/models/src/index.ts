@@ -127,15 +127,18 @@ function chooseProvider(preference:ModelProviderPreference):ModelProvider {
 export interface ManagerRoutingInput {
   request:string; preference:ModelProviderPreference; fresh:boolean; hasBoundContext:boolean;
   boundReasons?:readonly string[]; recentMessageCount?:number; userMessageCount?:number;
+  // Actual prior user dialogue is inspected locally; never written to routing diagnostics.
+  priorMessages?:readonly {role:string;content:string}[];
+  historyWindowComplete?:boolean;
 }
 export function managerRoutingConfiguration(){
   const safeModel=(role:ModelRole)=>routingModelId(selectModel('openai',undefined,role));
   const configuredDefault=env('AGENTPLACE_DEFAULT_MODEL_PROVIDER','gemini');
-  return {policyVersion:'m17-r3.1',fastEnabled:env('AGENTPLACE_FAST_MANAGER_ENABLED')==='true',
+  return {policyVersion:'m17-r4ab',fastEnabled:env('AGENTPLACE_FAST_MANAGER_ENABLED')==='true',
     defaultProvider:MODEL_PROVIDERS.find(provider=>provider===configuredDefault)??'auto',
     providers:MODEL_PROVIDERS.map(provider=>({provider,enabled:isModelProviderEnabled(provider),configured:hasKey(provider)})),
     eligibleProviders:orderedModelProviders('auto'),fastModel:safeModel('fast'),balancedModel:safeModel('balanced'),reasoningModel:safeModel('reasoning'),
-    fastProfile:'standalone-general-education-structured',balancedProfile:'full-manager-planning',reasoningProfile:'explicit-stronger-reasoning'};
+    fastProfile:'compact-standalone-education',balancedProfile:'full-manager-planning',reasoningProfile:'explicit-stronger-reasoning'};
 }
 export function managerRoutingDecision(args:ManagerRoutingInput){
   const configuration=managerRoutingConfiguration();
@@ -143,10 +146,19 @@ export function managerRoutingDecision(args:ManagerRoutingInput){
   const subject='(?:bitcoin|ethereum|a blockchain|blockchain|a stablecoin|stablecoins|a smart contract|smart contracts|aave|uniswap|proof of stake|proof of work)';
   const simple=new RegExp(`^(?:(?:what is|what are|explain) ${subject}|how does (?:bitcoin|ethereum|aave|uniswap|a blockchain|proof of stake|proof of work) work|what is bitcoin,? and why does (?:it|bitcoin) have a limited supply|what is aave and how does its lending protocol work)$`);
   const educational=request.length<=160&&simple.test(request);
+  // A standalone question names its own subject and does not ask for live
+  // evidence, advice or work. Prior dialogue alone is not a dependency. Be
+  // conservative if the available user history is incomplete or contains instructions
+  // that might govern the answer (including preferences for language/format).
+  const priorInstruction=!!args.priorMessages?.some(message=>message.role==='user'&&
+    /\b(?:always|never|from now|going forward|for the rest|for every|all (?:future|subsequent)|remember|keep in mind|my preference|i prefer|(?:answer|respond|reply|explain|write|speak) (?:only|always|in|using|with|like|as)|keep (?:it|your answers|responses)|use (?:only|the same|simple|plain|short|brief|english|french|spanish|hausa|yoruba)|in (?:english|french|spanish|hausa|yoruba|bullet points|one sentence)|do not|don't)\b/i.test(message.content));
+  const historyAssessed=args.fresh||(args.priorMessages!==undefined&&args.historyWindowComplete===true);
+  const contextIndependent=educational&&historyAssessed&&!priorInstruction;
   const blockers:string[]=[];
   if(!configuration.fastEnabled)blockers.push('fast_feature_disabled');
   if(args.preference!=='auto')blockers.push('explicit_provider');
-  if(!args.fresh)blockers.push('conversation_not_fresh');
+  if(!args.fresh&&!contextIndependent)blockers.push('conversation_not_fresh');
+  if(priorInstruction)blockers.push('prior_instruction_context');
   if(args.hasBoundContext)blockers.push('bound_context');
   if(configuration.eligibleProviders[0]!=='openai')blockers.push('openai_not_primary_eligible');
   if(!educational)blockers.push('outside_educational_policy');
@@ -155,6 +167,8 @@ export function managerRoutingDecision(args:ManagerRoutingInput){
   const role:ModelRole=blockers.length?'balanced':'fast';
   return {role,classification:educational?'standalone_education':'full_planning_required',blockers,preference:args.preference,
     fresh:args.fresh,hasBoundContext:args.hasBoundContext,boundReasons:[...(args.boundReasons??[])],
+    contextDependency:contextIndependent?'standalone':'contextual_or_unverified',
+    contextProfile:role==='fast'?'compact_education':'full_manager_planning',historyAssessed,priorInstruction,
     recentMessageCount:args.recentMessageCount??null,userMessageCount:args.userMessageCount??null,configuration};
 }
 export function managerModelRole(args:ManagerRoutingInput):ModelRole {return managerRoutingDecision(args).role;}
@@ -463,6 +477,7 @@ interface StructuredArgs {
   provider?:ModelProviderPreference;model?:string;role?:ModelRole;system:string;user:string;schemaName:string;schema:Record<string,unknown>;meter?:InvocationMeter;
   beforeAttempt?:()=>Promise<void>;
   onRoutingEvent?:(event:StructuredRoutingEvent)=>Promise<void>;
+  validateValue?:(value:unknown)=>boolean;
 }
 export async function generateStructured<T>(args:StructuredArgs):Promise<ModelCallResult<T>> {
   const preference=args.provider??'auto';
@@ -524,6 +539,7 @@ async function generateStructuredOnce<T>(args:StructuredArgs,provider:ModelProvi
   const text=provider==='openai'?openAIOutputText(payload):provider==='gemini'?geminiOutputText(payload):anthropicOutputText(payload);
   if(!text) throw new ModelGatewayError('empty_model_output','Model returned no structured output.');
   let value:T; try { value=JSON.parse(text) as T; } catch { throw new ModelGatewayError('invalid_structured_output','Model returned invalid JSON.'); }
+  if(args.validateValue&&!args.validateValue(value))throw new ModelGatewayError('invalid_structured_output','Model returned an invalid response for the requested output contract.',false);
   return {provider,model,value,usage:usageFrom(provider,payload),latencyMs:Date.now()-started,inputHash};
   });
 }

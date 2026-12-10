@@ -1,3 +1,9 @@
+# M17-R4-A/B review candidate — Adaptive intelligence and compact context
+
+- Remove blanket freshness exclusion for independently classified educational Auto requests after local prior-user-history checks; retain protected-context, explicit-choice, provider-health and budget boundaries.
+- Add answer-only compact educational prompt and deterministic direct Decision, with metered schema validation and compact fallback. Preserve full research planning and unchanged financial authority.
+- Extend redacted routing and context manifests; no new migration, dependency, configuration variable or research limit. Live model quality and measured savings remain pending.
+
 # M17-R3.1 review candidate — Manager routing diagnostics and selection policy
 
 - Add migration 0031 to preserve redacted per-attempt Manager selection decisions and candidate/fallback outcomes, independently of paid invocation evidence.
