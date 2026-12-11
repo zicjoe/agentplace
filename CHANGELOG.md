@@ -1,3 +1,9 @@
+# M17-R4-E.1 review candidate — Capability-first acceptance stabilization
+
+- Bounded protocol resolution candidate diagnostics and explicit token identity dispatch-block reasons; no arbitrary version selection or identity bypass.
+- Fresh exact TVL capability shortlist and optional-search eligibility diagnostics; unchanged eligibility, model budgets and authority checks.
+- Read-only acceptance report for prior and new R4-E research runs and related invocations. R4-F and full production acceptance remain pending.
+
 # M17-R4-E review candidate — Capability-first research execution
 
 - Requirement-aware evidence prioritization, explicit omission summaries, advisory gap diagnostics and conditional gross-yield calculations.

@@ -203,11 +203,18 @@ export function assessCapabilityFirst(args:{request:string;requirements:readonly
     const metric=record(e.data.scopedProtocolTvl);
     return !!subject&&e.status==='verified'&&e.provider==='defillama'&&e.capabilityId==='protocol.tvl.read'&&e.subjectQuery.toLowerCase()===subject&&e.network===network&&metric.network===network&&metric.match==='exact'&&finite(metric.tvlUsd)&&metric.tvlUsd>=0&&!!e.sourceUrl&&args.includedIds.includes(e.id)&&now-Date.parse(e.observedAt)>=0&&now-Date.parse(e.observedAt)<=120000;
   });
-  const eligible=args.allowNarrowSynthesis&&!!requestMatch&&requirementSafe&&args.plan.subjects.length===1&&scoped.length===1;
+  const optionalSearchBlockers=[
+    ...(!args.allowNarrowSynthesis?['context_not_eligible']:[]),
+    ...(!requestMatch?['request_not_narrow_tvl']:[]),
+    ...(!requirementSafe?['requirements_outside_tvl_policy']:[]),
+    ...(args.plan.subjects.length!==1?['subject_count_not_one']:[]),
+    ...(scoped.length!==1?['eligible_evidence_count_not_one']:[]),
+  ];
+  const eligible=optionalSearchBlockers.length===0;
   const calculations=candidateYieldIllustrations(args.request,args.evidence,args.includedIds);
   const gaps=assessments.map(a=>`${a.id}: ${a.assessment}; candidate records verified=${a.verifiedRecords}, partial=${a.partialRecords}, unavailable/error=${a.unavailableRecords}`).join('\n');
   const note=[`CAPABILITY-FIRST ASSESSMENT (${CAPABILITY_FIRST_POLICY}): Candidate evidence counts are NOT verification of requirement sufficiency. Reuse material structured facts; do not rediscover them unnecessarily. Check exact asset, market, scope and freshness. Target web investigation at missing, partial, conflicting or insufficient requirements; never use protocol TVL as available withdrawal liquidity.`,gaps,
     ...(eligible?['Narrow exact chain TVL observation is available. Web search is optional only for this narrow request; use it if evidence is insufficient. Attribute the source and retrieval time.']:[]),
     ...(calculations.length?[`DETERMINISTIC HYPOTHETICAL CALCULATIONS: ${JSON.stringify(calculations)}. Formula principal USD × displayed annual APY / 100; assumes USD value and APY stay constant for one year. Candidate pools are not confirmed native-asset or lending markets; exclude fees, changes in rates and losses. Use only if the exact market is independently established; otherwise disclose uncertainty.`]:[])].join('\n');
-  return {policyVersion:CAPABILITY_FIRST_POLICY,mode:eligible?'optional_web_exact_tvl':'targeted_web_required',assessments,calculations,eligibleEvidenceIds:eligible?scoped.map(e=>e.id):[],note} as const;
+  return {policyVersion:CAPABILITY_FIRST_POLICY,mode:eligible?'optional_web_exact_tvl':'targeted_web_required',assessments,calculations,optionalSearchBlockers,candidateExactTvlEvidenceCount:scoped.length,eligibleEvidenceIds:eligible?scoped.map(e=>e.id):[],note} as const;
 }

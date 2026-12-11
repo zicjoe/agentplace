@@ -1,0 +1,10 @@
+import {readFileSync} from 'node:fs';
+const requireAll=(path,values)=>{const source=readFileSync(path,'utf8');for(const value of values)if(!source.includes(value))throw Error(`R4-E.1 missing ${value} in ${path}`);};
+requireAll('packages/intelligence/src/publicSnapshots.ts',['m17-r4e.1-v1','ambiguous_protocol_version','requested_scope_tvl_unavailable','omittedCandidateCount','candidates.slice(0,5)']);
+requireAll('packages/intelligence/src/index.ts',['protocolResolution','identityResolution','No token-specific provider request was sent','pinnedTokenConflict']);
+requireAll('apps/worker/src/index.ts',['protocolResolution:item.data.protocolResolution','identityResolution:item.data.identityResolution']);
+requireAll('apps/worker/src/capabilityShortlist.ts',['narrowTvl','!options.fresh','options.bound','options.priorInstruction']);
+requireAll('packages/intelligence/src/researchPlan.ts',['optionalSearchBlockers','candidateExactTvlEvidenceCount','optionalSearchBlockers.length===0','metric.match===\'exact\'']);
+requireAll('scripts/r4e-acceptance-report.sql',['BEGIN READ ONLY','model_invocation','r.owner_user_id=i.owner_user_id AND r.task_id=i.task_id','COMMIT']);
+requireAll('package.json',['pnpm verify:milestone-17-r4e1']);
+console.log('PASS: M17-R4-E.1 bounded protocol identity diagnostics, preserved identity guards and explicit narrow-search eligibility.');

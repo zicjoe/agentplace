@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { buildResearchExecutionPlan } from './researchPlan.js';
 export { buildResearchExecutionPlan, researchPlanDiagnostics, researchPlanGapNote, evidencePriorities, assessCapabilityFirst } from './researchPlan.js';
 import { buildIntelligenceEvidencePacket } from './evidencePacket.js';
-import { publicDatasetUrls, readPublicSnapshot, scopedProtocolSnapshot } from './publicSnapshots.js';
+import { publicDatasetUrls, readPublicSnapshot, resolveScopedProtocolSnapshot } from './publicSnapshots.js';
 import { getDatabasePool } from '@agent-place/db';
 import { normalizeTelegraphMappedInvocation } from '@agent-place/telegraph/runtime';
 import { pinnedTokenFor, pinnedTokenConflict, selectUnambiguousTokenCandidate, type TokenSearchCandidate } from './tokenIdentity.js';
@@ -241,13 +241,13 @@ async function defillama(invocation:IntelligenceInvocation, subject:Intelligence
   if(invocation.capabilityId==='protocol.tvl.read'||invocation.capabilityId==='protocol.metrics.read') {
     const snap=await snapshot('protocols');
     const network=normalizedNetwork(subject.network);
-    const match=scopedProtocolSnapshot(snap.payload,subject.query,network||undefined);
+    const {match,diagnostics:protocolResolution}=resolveScopedProtocolSnapshot(snap.payload,subject.query,network||undefined);
     const provenance={requestParameters:{endpoint:publicDatasetUrls.protocols,subject:subject.query,network:network||null},snapshotFingerprint:snap.fingerprint};
-    if(!match)return makeEvidence(base,{status:'unavailable',summary:'DefiLlama could not uniquely resolve this protocol/version.',data:provenance,observedAt:snap.retrievedAt,limitations:['A protocol family can contain multiple versions. No arbitrary version was selected.']});
+    if(!match)return makeEvidence(base,{status:'unavailable',summary:`DefiLlama could not uniquely resolve this protocol/version (${protocolResolution.reason}).`,data:{protocolResolution,...provenance},observedAt:snap.retrievedAt,limitations:['A protocol family can contain multiple versions. No arbitrary version was selected. Candidate values are unconfirmed alternatives, not the requested protocol total or independent observations; never sum them or treat them as lending-market liquidity.']});
     const {row,...metric}=match;
     return makeEvidence(base,{status:metric.match==='exact'&&metric.tvlUsd!==null?'verified':'partial',
       summary:`DefiLlama ${metric.name}: ${network?`${network} TVL`:'protocol total TVL'} ${metric.tvlUsd??'unavailable'} USD.`,
-      data:{scopedProtocolTvl:metric,providerProtocolRecord:jsonExcerpt(row),...provenance},observedAt:snap.retrievedAt,
+      data:{scopedProtocolTvl:metric,protocolResolution,providerProtocolRecord:jsonExcerpt(row),...provenance},observedAt:snap.retrievedAt,
       sourceUrl:`https://defillama.com/protocol/${encodeURIComponent(metric.slug)}`,
       limitations:['TVL is provider-normalized, not solvency, market-specific liquidity or safety. The raw protocol record may include cross-chain totals; use scopedProtocolTvl for the requested chain.','Observation time is dataset retrieval, not a provider-supplied market timestamp. Same snapshot fingerprint is not independent confirmation.',...(metric.match==='exact'?[]:['Protocol family match only; version requires confirmation.'])]});
   }
@@ -539,7 +539,7 @@ export async function collectRoutedIntelligenceWithFallback(args:{ownerUserId:st
         const invocation=candidates[0];
         if(invocation){
           const evidence=makeEvidence(evidenceBase({jobId:args.jobId,taskId:args.taskId,invocation,subject}),{
-            status:'unavailable',summary:conflict,limitations:['Identity mismatch: provider request intentionally not sent.']
+            status:'unavailable',summary:conflict,data:{identityResolution:{reason:'pinned_token_conflict',providerDispatch:'blocked'}},limitations:['Identity mismatch: provider request intentionally not sent.']
           });
           await persistIntelligenceEvidence(args.ownerUserId,evidence);
           out.push(evidence);
@@ -550,7 +550,7 @@ export async function collectRoutedIntelligenceWithFallback(args:{ownerUserId:st
         const base=evidenceBase({jobId:args.jobId,taskId:args.taskId,invocation,subject,resolved});
         if((subject.kind==='token'||subject.kind==='stablecoin') && !resolved &&
            (capability.startsWith('token.')||capability.startsWith('smartmoney.')||capability.startsWith('stablecoin.'))){
-          const evidence=makeEvidence(base,{status:'unavailable',summary:`The ${subject.query} token identity is unresolved or ambiguous on ${normalizedNetwork(subject.network)||'the requested network'}. No token-specific provider request was sent.`,limitations:['Provide the exact token mint/contract address and network to resolve this identity.']});
+          const evidence=makeEvidence(base,{status:'unavailable',summary:`The ${subject.query} token identity is unresolved or ambiguous on ${normalizedNetwork(subject.network)||'the requested network'}. No token-specific provider request was sent.`,data:{identityResolution:{reason:'unresolved_token_identity',providerDispatch:'blocked'}},limitations:['Provide the exact token mint/contract address and network to resolve this identity.']});
           await persistIntelligenceEvidence(args.ownerUserId,evidence);out.push(evidence);
           break;
         }

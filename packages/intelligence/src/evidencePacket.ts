@@ -9,7 +9,7 @@ const HEADER_RESERVE = 1450;
 const MAX_DATA_CHARACTERS = 2500;
 const MIN_DATA_RESERVE = 400;
 const metadataKeys = new Set(['requestParameters','snapshotFingerprint','requestTelemetry']);
-const priorityKeys = ['scopedProtocolTvl','normalizedSmartMoneyFlow','network','address','resolutionMethod','tokenAddress','contractAddress','expectedAddress','providerAddress','resolvedAddress','symbol','name','coinId','creator','creationTxHash','priceUsd','liquidityUsd','volume24hUsd','marketCapUsd','fdvUsd','tvl','tvlUsd','apy','apyBase','apyReward','concentration','totalSupplyRaw','decimals','slot','factory','market','pools','failure','truncated','sha256'];
+const priorityKeys = ['scopedProtocolTvl','protocolResolution','identityResolution','normalizedSmartMoneyFlow','network','address','resolutionMethod','tokenAddress','contractAddress','expectedAddress','providerAddress','resolvedAddress','symbol','name','coinId','creator','creationTxHash','priceUsd','liquidityUsd','volume24hUsd','marketCapUsd','fdvUsd','tvl','tvlUsd','apy','apyBase','apyReward','concentration','totalSupplyRaw','decimals','slot','factory','market','pools','failure','truncated','sha256'];
 const priority = new Map(priorityKeys.map((key,index)=>[key,index]));
 const json = (value:unknown):string => JSON.stringify(value) ?? 'null';
 const object = (value:unknown):Record<string,unknown> => value && typeof value==='object' && !Array.isArray(value) ? value as Record<string,unknown> : {};
