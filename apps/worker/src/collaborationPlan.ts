@@ -65,3 +65,33 @@ export function checkCollaborationDependencies(steps: readonly CollaborationPlan
   };
   return steps.every(step => visit(step.id));
 }
+
+export interface SpecialistAssignment {
+  workerId:string;
+  requirementIds:string[];
+  mode:'distinct_requirements'|'overlap_review'|'full_specialty_review';
+}
+
+/** Advisory scope only. Explicit teams keep their original full requirements;
+ * a specialist with no matching requirement cannot be deemed unnecessary by
+ * this heuristic. The lead always receives the complete requirement list. */
+export function assignSpecialistRequirements(args:{
+  supportingWorkerIds:readonly string[];
+  requirements:readonly {id:string;candidateCapabilityIds:readonly string[];candidateStepIds:readonly string[]}[];
+  steps:readonly {id:string;capabilityId:string}[];
+  candidates:readonly {workerId:string;collaborationSelection?:{reason:string;distinctCapabilityIds:readonly string[];distinctPrimaryCapabilityIds:readonly string[]}}[];
+}):SpecialistAssignment[]{
+  const stepById=new Map(args.steps.map(step=>[step.id,step.capabilityId]));
+  const owned=new Set<string>();
+  return args.supportingWorkerIds.map(workerId=>{
+    const selection=args.candidates.find(c=>c.workerId===workerId)?.collaborationSelection;
+    const distinct=new Set([...(selection?.distinctCapabilityIds??[]),...(selection?.distinctPrimaryCapabilityIds??[])]);
+    const all=args.requirements.map(r=>r.id);
+    if(!selection||selection.reason==='protected_team'||!distinct.size)return {workerId,requirementIds:all,mode:'full_specialty_review'};
+    const matched=args.requirements.filter(r=>r.candidateStepIds.some(id=>distinct.has(stepById.get(id)??''))||r.candidateCapabilityIds.some(id=>distinct.has(id))).map(r=>r.id);
+    const fresh=matched.filter(id=>!owned.has(id));
+    if(fresh.length){for(const id of fresh)owned.add(id);return {workerId,requirementIds:fresh,mode:'distinct_requirements'};}
+    // Distinct registered expertise may still be useful on the same requirement.
+    return {workerId,requirementIds:matched.length?matched:all,mode:matched.length?'overlap_review':'full_specialty_review'};
+  });
+}

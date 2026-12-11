@@ -15,7 +15,8 @@ test('M14 inventory passes as untrusted context and explicit selected Workers ar
  assert.match(worker,/selectedWorkers\.filter\(id=>!availableIds\.has\(id\)\)/);
  assert.match(worker,/I won't silently substitute another Worker/);
  assert.match(worker,/value\.leadWorkerId = selected\[0\]!/);
- assert.match(worker,/return planRoute\(/);
+ assert.match(worker,/const route=await planRoute\(/);
+ assert.match(worker,/return route;/);
 });
 test('M14 references do not expand financial authority or secretly activate Routines',()=>{
  assert.doesNotMatch(resolver,/prepareFinancialAction|createFinancialAction|activateRoutine|updateMandate|executeTransaction/);

@@ -1,3 +1,4 @@
+import { COLLABORATION_POLICY, plainAutomaticResearch, selectAutomaticSpecialists, type CollaborationSelection } from './selectiveCollaboration.js';
 import {
   configuredIntelligenceProviders,
   configuredResearchProviders,
@@ -67,6 +68,9 @@ export interface CandidateWorkerDecision {
   name: string;
   score: number;
   matchedCapabilityIds: string[];
+  collaborationSelection?: CollaborationSelection;
+  collaborationProfile?: 'selective_automatic'|'protected_or_general';
+  collaborationVersionId?: string;
   eligible: boolean;
   reason: string;
 }
@@ -387,6 +391,7 @@ export async function planRoute(args: {
   forcedLeadWorkerId?: string;
   forcedSupportingWorkerIds?: string[];
   forcedWorkerVersionIds?: Record<string,string>;
+  selectiveCollaborationRequest?: string;
 }): Promise<DurableRouteDecision> {
   const [capabilities, implementations, publicCatalog, allCompatibility, telegraphImplementations] = await Promise.all([
     listCanonicalCapabilities(),
@@ -503,6 +508,32 @@ export async function planRoute(args: {
     : unavailableCapabilities.length
       ? 'partially-routable'
       : 'routable';
+  // Reduce overlap only before creating a new automatic Job. Forced and
+  // non-first-party teams remain intact. No capability route is changed.
+  const requestedSelective=status!=='blocked'&&capabilityRoutes.every(r=>r.effect==='read')&&!args.forcedLeadWorkerId&&!args.forcedSupportingWorkerIds&&!!args.selectiveCollaborationRequest&&plainAutomaticResearch(args.selectiveCollaborationRequest,catalog);
+  // Do not prune based on a latest public version when the owner has pinned
+  // another version. Preserve existing team behavior in that case.
+  const installedVersions=requestedSelective?(await getDatabasePool().query<{worker_definition_id:string;worker_version_id:string}>(
+    `SELECT worker_definition_id,worker_version_id FROM user_worker WHERE owner_user_id=$1 AND worker_definition_id=ANY($2::text[]) AND status<>'removed'`,
+    [args.ownerUserId,[team.leadWorkerId,...team.supportingWorkerIds]])).rows:[];
+  const versionMismatch=installedVersions.some(row=>activeVersionByWorker.get(row.worker_definition_id)!==row.worker_version_id);
+  const selective = selectAutomaticSpecialists({leadWorkerId:team.leadWorkerId,supportingWorkerIds:team.supportingWorkerIds,
+    workers:catalog,compatibility,requestedReadCapabilities:requestedCapabilities.filter(id=>capabilityById.get(id)?.effect==='read'),
+    enabled:requestedSelective&&!versionMismatch});
+  team.supportingWorkerIds=selective.supportingWorkerIds;
+  for(const candidate of candidateWorkers){
+    const selection=selective.decisions.find(d=>d.workerId===candidate.workerId);
+    if(selection)candidate.collaborationSelection=selection;
+    if(candidate.workerId===team.leadWorkerId){candidate.collaborationProfile=selective.profile;}
+    const version=activeVersionByWorker.get(candidate.workerId);
+    if(version&&selective.profile==='selective_automatic'&&(candidate.workerId===team.leadWorkerId||team.supportingWorkerIds.includes(candidate.workerId)))candidate.collaborationVersionId=version;
+  }
+  // Retain all relevant selection decisions inside the existing 12-candidate
+  // bound, without changing the score ordering shown to callers.
+  const diagnosticIds=new Set<string>();
+  for(const candidate of candidateWorkers.filter(c=>c.collaborationSelection||c.workerId===team.leadWorkerId))diagnosticIds.add(candidate.workerId);
+  for(const candidate of candidateWorkers){if(diagnosticIds.size>=12)break;diagnosticIds.add(candidate.workerId);}
+  const diagnosticCandidates=candidateWorkers.filter(c=>diagnosticIds.has(c.workerId));
   const lead = catalog.find((worker) => worker.id === team.leadWorkerId);
   if (!lead) throw new Error('ROUTER_NO_ELIGIBLE_WORKER');
   const supporting = team.supportingWorkerIds.map((workerId) => catalog.find((worker) => worker.id === workerId)).filter((worker): worker is WorkerCatalogItem => !!worker);
@@ -514,7 +545,7 @@ export async function planRoute(args: {
     routableCount: routableRequired.length,
     unavailableCount: unavailableCapabilities.length,
     selectedProviders: capabilityRoutes.map((route) => route.selectedProvider ?? '').filter(Boolean),
-  });
+  }) + (selective.profile==='selective_automatic' ? ` ${COLLABORATION_POLICY}: ${selective.decisions.filter(d=>d.decision==='not_selected').length} overlapping automatic specialist candidate(s) not selected; retained team checked by existing runtime eligibility.` : '');
   const id = `route_${args.taskId}`;
   await getDatabasePool().query(
     `INSERT INTO route_decision(
@@ -530,7 +561,7 @@ export async function planRoute(args: {
       routing_explanation=EXCLUDED.routing_explanation,updated_at=now()`,
     [
       id,args.ownerUserId,args.taskId,args.conversationId,status,args.proposal.intentDomain.slice(0,120) || 'general',args.proposal.goal.slice(0,4000),
-      args.deploymentEnvironment,JSON.stringify(requestedNetworks),lead.id,JSON.stringify(team.supportingWorkerIds),JSON.stringify(candidateWorkers.slice(0,12)),
+      args.deploymentEnvironment,JSON.stringify(requestedNetworks),lead.id,JSON.stringify(team.supportingWorkerIds),JSON.stringify(diagnosticCandidates),
       JSON.stringify(requiredCapabilities),JSON.stringify(optionalCapabilities),JSON.stringify(capabilityGraph),JSON.stringify(capabilityRoutes),
       JSON.stringify(unavailableCapabilities),routingExplanation,
     ],

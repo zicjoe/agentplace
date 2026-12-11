@@ -1,3 +1,9 @@
+# M17-R4-F review candidate — Selective Worker collaboration
+
+- Conservative automatic-team overlap reduction before Job creation using version-scoped capability, primary and declared domain expertise; protect explicit and creator/community teams, pin selective releases, preserve recovered Job teams.
+- Advisory specialist requirement assignment, shared evidence and actual specialist-step diagnostics with existing lead-call reserve and read-only authority boundaries.
+- Correct financial base-yield versus Base-chain requirement mapping; add read-only acceptance report and regression tests. No migration, dependency, model-budget or configuration change. Full build and production acceptance remain pending.
+
 # M17-R4-E.1 review candidate — Capability-first acceptance stabilization
 
 - Bounded protocol resolution candidate diagnostics and explicit token identity dispatch-block reasons; no arbitrary version selection or identity bypass.

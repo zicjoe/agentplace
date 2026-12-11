@@ -51,8 +51,8 @@ test('explicit installed Worker versions are pinned to Router inputs',()=>{
 
 test('Job follow-ups cannot replace immutable persisted Worker assignments with model-proposed team',()=>{
   const worker=read('apps/worker/src/index.ts');
-  assert.match(worker,/existingJob!\.leadWorkerId/);
-  assert.match(worker,/existingJob!\.supportingWorkerIds/);
+  assert.match(worker,/existingJob\.leadWorkerId/);
+  assert.match(worker,/existingJob\.supportingWorkerIds/);
   assert.match(worker,/recorded\.supportingWorkerIds\.some\(id=>!route\.supportingWorkerIds\.includes\(id\)\)/);
   assert.match(worker,/I have not claimed a new team performed research/);
 });

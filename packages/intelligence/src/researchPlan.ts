@@ -118,7 +118,7 @@ export const CAPABILITY_FIRST_POLICY = 'm17-r4e-v1';
 export type ResearchRequirementInput = {id:string;text:string};
 
 const families: readonly {key:string;pattern:RegExp;capabilities:readonly string[]}[] = [
-  {key:'yield',pattern:/\b(?:apy|apr|yield[s]?|supply rate[s]?|lending rate[s]?|interest rate[s]?|earnings|returns|incentives)\b/i,capabilities:['protocol.yield.read','lending.market.read','lending.yield.read']},
+  {key:'yield',pattern:/\b(?:apy|apr|yield[s]?|supply rate[s]?|lending rate[s]?|interest rate[s]?|base[ -]+(?:rate[s]?|reward[s]?)|earnings|returns|incentives)\b/i,capabilities:['protocol.yield.read','lending.market.read','lending.yield.read']},
   {key:'market',pattern:/\b(?:market exists|market existence|supply market[s]?|lending market[s]?|eligible market[s]?|native usdc|bridged variants?)\b/i,capabilities:['lending.market.read','protocol.yield.read','token.identity.resolve']},
   {key:'withdrawal',pattern:/\b(?:withdraw\w*|utilization|utilisation|borrowed assets|supplied assets|available liquidity)\b/i,capabilities:['lending.market.read','lending.liquidity.read','protocol.yield.read']},
   {key:'dex',pattern:/\b(?:dex|uniswap|liquidity provid\w*|pool[s]?|fee tier[s]?|trading fees|impermanent loss|concentrated.liquidity)\b/i,capabilities:['protocol.dex.metrics.read','protocol.yield.read','token.liquidity.analyze']},
@@ -139,7 +139,10 @@ export function requirementAssociation(requirement:ResearchRequirementInput,step
   const matched=families.filter(f=>f.pattern.test(positive));
   const capabilities=[...new Set(matched.flatMap(f=>f.capabilities))];
   const namedProtocols=[...new Set(steps.filter(s=>s.subject.kind==='protocol'&&mentions(positive,s.subject.query)).map(s=>s.subject.query))];
-  const namedNetworks=[...new Set(steps.flatMap(s=>s.subject.network&&mentions(positive,s.subject.network)?[s.subject.network]:[]))];
+  // "base yield/APY/rate" refers to financial yield, not the Base chain.
+  // Remove only financial phrases, preserving explicit "on Base" elsewhere.
+  const networkText=positive.replace(/\bbase[ -]+(?:yield[s]?|apy[s]?|apr[s]?|interest(?: rate[s]?)?|rate[s]?|return[s]?|reward[s]?|fee[s]?)\b/gi,' ');
+  const namedNetworks=[...new Set(steps.flatMap(s=>s.subject.network&&mentions(networkText,s.subject.network)?[s.subject.network]:[]))];
   const candidateSteps=steps.filter(s=>capabilities.includes(s.capabilityId)&&(!namedProtocols.length||s.subject.kind!=='protocol'||namedProtocols.includes(s.subject.query))&&(!namedNetworks.length||!!s.subject.network&&namedNetworks.includes(s.subject.network)));
   // Unknown vocabulary remains advisory; never treat an unmatched requirement as satisfied.
   const fallback=matched.length?[]:steps.filter(s=>mentions(positive,s.subject.query));
