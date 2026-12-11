@@ -58,7 +58,7 @@ import {
 import { createTraceId, defineService, parseEnvironmentContract, type TraceId } from '@agent-place/shared';
 import { createServiceLogger } from '@agent-place/observability';
 import { getUserWorker, getWorkerCatalogVersions, getJobPinnedWorkerExpertise, creatorGuidancePrompt, expertiseRuntimeManifest, getJobPinnedWorkerKnowledge, creatorKnowledgePrompt, knowledgeManifest, listWorkerCatalog } from '@agent-place/workers';
-import { buildResearchExecutionPlan, researchPlanDiagnostics, researchPlanGapNote, collectRoutedIntelligenceWithFallback, intelligenceEvidencePromptPacket, reconcileResearchRuntimeClaims, type EvidencePacketDiagnostics, type IntelligenceSubject } from '@agent-place/intelligence';
+import { buildResearchExecutionPlan, researchPlanDiagnostics, researchPlanGapNote, evidencePriorities, assessCapabilityFirst, collectRoutedIntelligenceWithFallback, intelligenceEvidencePromptPacket, reconcileResearchRuntimeClaims, type EvidencePacketDiagnostics, type IntelligenceSubject } from '@agent-place/intelligence';
 import { managerCapabilityContext } from './capabilityShortlist.js';
 import {
   appendCoverageFallback,
@@ -696,7 +696,7 @@ async function researchWithRouteFallback(
   route: DurableRouteDecision,
   system: string,
   query: string,
-  execution: {jobId:string;workerId:string;specialist?:boolean;evidencePacketDiagnostics:EvidencePacketDiagnostics},
+  execution: {jobId:string;workerId:string;specialist?:boolean;evidencePacketDiagnostics:EvidencePacketDiagnostics;webSearchPolicy?:'optional_exact_tvl'},
 ): Promise<ModelCallResult<ResearchResult>> {
   const routed = routedProvidersForCapability(route, 'research.web.search')
     .map((candidate) => candidate.provider)
@@ -724,6 +724,7 @@ async function researchWithRouteFallback(
         ...(task.modelPreference && provider === task.providerPreference ? { model: task.modelPreference } : {}),
         system,
         query,
+        ...(execution.webSearchPolicy&&!execution.specialist?{webSearchPolicy:execution.webSearchPolicy}:{}),
       });
     } catch (error) {
       if(error instanceof IncompleteResearchError){
@@ -945,11 +946,16 @@ async function executeResearch(
       : subject
   );
   const researchPlan = buildResearchExecutionPlan(scopedSubjects,intelligenceRoutes);
-  const planNote = researchPlanGapNote(researchPlan);
+  const planningGaps = researchPlanGapNote(researchPlan);
   const structuredEvidence = scopedSubjects.length && intelligenceRoutes.length
     ? await collectRoutedIntelligenceWithFallback({ ownerUserId: task.ownerUserId, jobId, taskId: task.id, subjects: scopedSubjects, routes: intelligenceRoutes })
     : [];
-  const evidencePacket = intelligenceEvidencePromptPacket(structuredEvidence);
+  const evidencePacket = intelligenceEvidencePromptPacket(structuredEvidence,{priorityCapabilities:evidencePriorities(requirements,researchPlan)});
+  const capabilityFirst=assessCapabilityFirst({request:originalRequest,requirements,plan:researchPlan,evidence:structuredEvidence,
+    includedIds:evidencePacket.diagnostics.includedEvidenceIds,
+    allowNarrowSynthesis:task.inputSource==='USER_MESSAGE'&&context.scope==='manager'&&context.recentMessages.length===1&&context.recentMessages[0]?.role==='user'&&route.leadWorkerId==='w-researcher'&&!route.supportingWorkerIds.length&&!previousReport&&!task.modelPreference&&unavailableRequestedCapabilities.length===0});
+  const {note:capabilityFirstNote,...capabilityFirstManifest}=capabilityFirst;
+  const planNote=[planningGaps,capabilityFirstNote].filter(Boolean).join('\n\n');
   const providerEvidencePrompt = evidencePacket.prompt;
   // An identity pin is useful for avoiding a wrong mint, but it is NOT
   // a verified market, security, liquidity or smart-money measurement.
@@ -1007,7 +1013,8 @@ ${coverageInstructions}`;
         ...(previousReport ? { previousReport } : {})
       });
     leadInputCharacters=leadInput.length;
-    research=await researchWithRouteFallback(task,route,system,leadInput,{jobId,workerId:route.leadWorkerId,evidencePacketDiagnostics:evidencePacket.diagnostics});
+    research=await researchWithRouteFallback(task,route,system,leadInput,{jobId,workerId:route.leadWorkerId,evidencePacketDiagnostics:evidencePacket.diagnostics,
+      ...(capabilityFirst.mode==='optional_web_exact_tvl'?{webSearchPolicy:'optional_exact_tvl' as const}:{})});
   }
   const manifest = {
     ...contextManifest(context, ['research.web.search', 'research.web.read', 'research.source.extract']),
@@ -1021,6 +1028,7 @@ ${coverageInstructions}`;
     unavailableRequestedCapabilities,
     intelligenceSubjects: scopedSubjects,
     researchExecutionPlan: researchPlanDiagnostics(researchPlan,requirements,structuredEvidence,unavailableRequestedCapabilities),
+    capabilityFirstExecution:{...capabilityFirstManifest,actualWebPolicy:capabilityFirst.mode==='optional_web_exact_tvl'&&research.provider==='openai'&&!replayedSynthesis?'optional':'required_or_replayed'},
     ...(collaboration?{collaboration:{completed:collaboration.completed,skipped:collaboration.skipped,failed:collaboration.failed}}:{}),
     structuredIntelligenceEvidence: structuredEvidence.map((item) => ({ id: item.id, capabilityId: item.capabilityId, provider: item.provider, subject: item.subjectQuery, status: item.status, network:item.network??null, address:item.address??null, observedAt:item.observedAt, fetchedAt:item.fetchedAt, requestParameters:item.data.requestParameters??null, snapshotFingerprint:item.data.snapshotFingerprint??null, sourceUrl: item.sourceUrl ?? null })),
     selectedCapabilityRoutes: route.capabilityRoutes.map((capability) => ({ capabilityId: capability.capabilityId, status: capability.status, selectedProvider: capability.selectedProvider ?? null, selectedImplementationId: capability.selectedImplementationId ?? null })),
@@ -1056,13 +1064,16 @@ ${coverageInstructions}`;
   }
   await addJobEvidence(task.ownerUserId, jobId, research.value.sources.map((source) => ({ ...source, provider: research.provider })));
 
+  const structuredSynthesisSources=capabilityFirst.mode==='optional_web_exact_tvl'&&research.provider==='openai'&&!replayedSynthesis
+    ? structuredEvidence.filter(e=>capabilityFirst.eligibleEvidenceIds.includes(e.id)&&e.sourceUrl).map(e=>({url:e.sourceUrl!,title:`${e.provider} · ${e.capabilityId} · ${e.subjectQuery} · ${e.network??'global'} (retrieved ${e.observedAt})`})) : [];
+  const leadSources=[...new Map([...structuredSynthesisSources,...research.value.sources].map(source=>[source.url,source])).values()];
   let coveredAnswer = research.value.answer.trim();
   if (!hasResearchCoverage(coveredAnswer, requirements)) {
     await updateJobRuntime(task.ownerUserId, jobId, { status: 'RUNNING', currentStage: 'Validating research coverage' });
     try {
       await enforceCostLimit(task.ownerUserId);
       await enforceCallLimit(task.id);
-      const sourceContext = research.value.sources.slice(0, 12).map((source, index) => `${index + 1}. ${source.title} — ${source.url}`).join('\n');
+      const sourceContext = leadSources.slice(0, 12).map((source, index) => `${index + 1}. ${source.title} — ${source.url}`).join('\n');
       const runtimeTruth = structuredEvidence.slice(0, 30).map((item) =>
         `${item.id}: ${item.capabilityId}, provider=${item.provider}, status=${item.status}, asset=${item.network??'unknown'}/${item.address??'unknown'}, snapshot=${String(item.data.snapshotFingerprint??'n/a')}, observed=${item.observedAt}`
       ).join('\n');
@@ -1089,7 +1100,7 @@ ${coverageInstructions}`;
   // final user-visible response even if an LLM coverage rewrite regresses.
   coveredAnswer = reconcileResearchRuntimeClaims(coveredAnswer, structuredEvidence);
 
-  const sourceLines = research.value.sources.slice(0, 8).map((source, index) => `${index + 1}. ${source.title} — ${source.url}`);
+  const sourceLines = leadSources.slice(0, 8).map((source, index) => `${index + 1}. ${source.title} — ${source.url}`);
   const collaborationNotice=collaboration && (collaboration.skipped||collaboration.failed)
     ? `**Worker collaboration:** ${collaboration.completed} completed independent research, ${collaboration.skipped} skipped by budget, ${collaboration.failed} unavailable. Skipped/failed Workers provided no findings.\n\n` : '';
   const answer = `${collaborationNotice}${coveredAnswer}${sourceLines.length ? `\n\n## Sources\n${sourceLines.join('\n')}` : '\n\nI completed the research, but the provider returned no preservable source URLs. Treat unsupported current claims cautiously.'}`;
@@ -1111,7 +1122,7 @@ ${coverageInstructions}`;
   }else{
     await updateJobRuntime(task.ownerUserId, jobId, { status: 'COMPLETED', currentStage: 'Research complete' });
   }
-  await appendJobEvent({ ownerUserId: task.ownerUserId, jobId, workerId: route.leadWorkerId, eventType: 'job.completed', title: decision.title || 'Research completed', summary: `${requirements.length}/${requirements.length} research requirement${requirements.length === 1 ? '' : 's'} addressed · ${research.value.sources.length} lead source${research.value.sources.length === 1 ? '' : 's'} preserved${collaboration ? ` · ${collaboration.completed} specialist run(s), ${collaboration.skipped} skipped, ${collaboration.failed} unavailable` : ''}`, status: 'COMPLETED', eventId: `evt_job_completed_${task.id}` });
+  await appendJobEvent({ ownerUserId: task.ownerUserId, jobId, workerId: route.leadWorkerId, eventType: 'job.completed', title: decision.title || 'Research completed', summary: `${requirements.length}/${requirements.length} research requirement${requirements.length === 1 ? '' : 's'} addressed · ${leadSources.length} lead source${leadSources.length === 1 ? '' : 's'} preserved${collaboration ? ` · ${collaboration.completed} specialist run(s), ${collaboration.skipped} skipped, ${collaboration.failed} unavailable` : ''}`, status: 'COMPLETED', eventId: `evt_job_completed_${task.id}` });
   await getDatabasePool().query(`UPDATE user_worker SET status='standby',current_job_id=NULL,current_focus=NULL,updated_at=now() WHERE owner_user_id=$1 AND id=$2 AND status NOT IN ('paused','removed','blocked','limited')`, [task.ownerUserId, route.leadWorkerId]);
 }
 

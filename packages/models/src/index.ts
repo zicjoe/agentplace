@@ -544,17 +544,18 @@ async function generateStructuredOnce<T>(args:StructuredArgs,provider:ModelProvi
   });
 }
 
-export async function researchWithWeb(args:{provider?:ModelProviderPreference;model?:string;system:string;query:string;meter?:InvocationMeter}):Promise<ModelCallResult<ResearchResult>> {
+export async function researchWithWeb(args:{provider?:ModelProviderPreference;model?:string;system:string;query:string;meter?:InvocationMeter;webSearchPolicy?:'optional_exact_tvl'}):Promise<ModelCallResult<ResearchResult>> {
   const provider=chooseProvider(args.provider??'auto'); const model=selectModel(provider,args.model,'balanced');
   const budget=provider==='openai'?openAIResearchBudget():undefined;
-  const researchSystem=budget?`${args.system}\n\nRESEARCH RESOURCE LIMIT: At most ${budget.toolCalls} web-search calls are available. Prioritize primary sources and combine closely related lookups. Reserve generation space for a complete answer, aiming for 500–800 words plus required coverage. Address every requested dimension concisely; mark unsupported claims explicitly. Do not invent findings or omit required coverage to save tokens.`:args.system;
+  const optionalSearch=provider==='openai'&&args.webSearchPolicy==='optional_exact_tvl';
+  const researchSystem=budget?`${args.system}\n\nRESEARCH RESOURCE LIMIT: At most ${budget.toolCalls} web-search calls are available. Prioritize primary sources and combine closely related lookups. ${optionalSearch?'Verified, narrowly scoped structured evidence may be sufficient; do not search solely to repeat an established measurement. If any material requirement lacks evidence, use available search.':'Web search is required for this investigation.'} Reserve generation space for a complete answer, aiming for 500–800 words plus required coverage. Address every requested dimension concisely; mark unsupported claims explicitly. Do not invent findings or omit required coverage to save tokens.`:args.system;
   const inputHash=createHash('sha256').update(`${researchSystem}\n${args.query}`).digest('hex'); const started=Date.now(); let payload:unknown;
   return meteredCall(args.meter,provider,model,'web-research',inputHash,async()=>{
   if(provider==='openai') {
     if(!budget)throw new Error('OPENAI_RESEARCH_BUDGET_MISSING');
     payload=await fetchJson('https://api.openai.com/v1/responses',{
       method:'POST',headers:{authorization:`Bearer ${env('OPENAI_API_KEY')}`,'content-type':'application/json'},
-      body:JSON.stringify({model,instructions:researchSystem,input:args.query,tools:[{type:'web_search'}],tool_choice:'required',max_output_tokens:budget.outputTokens,max_tool_calls:budget.toolCalls}),
+      body:JSON.stringify({model,instructions:researchSystem,input:args.query,tools:[{type:'web_search'}],tool_choice:optionalSearch?'auto':'required',max_output_tokens:budget.outputTokens,max_tool_calls:budget.toolCalls}),
     });
   } else if(provider==='gemini') {
     payload=await fetchJson('https://generativelanguage.googleapis.com/v1beta/interactions',{

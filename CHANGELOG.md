@@ -1,3 +1,10 @@
+# M17-R4-E review candidate — Capability-first research execution
+
+- Requirement-aware evidence prioritization, explicit omission summaries, advisory gap diagnostics and conditional gross-yield calculations.
+- Collection-local public DefiLlama snapshot reuse with shared fingerprints; exact chain TVL separated from protocol total.
+- Conservative optional OpenAI web search for narrow, verified single-scope TVL only; all broader research retains search and authority boundaries.
+- No migrations or new dependencies. Full local check and production acceptance remain required.
+
 # M17-R4-D review candidate — Subject-aware research planning
 
 - Execute bounded, deterministic capability/subject plans from Router-approved candidates; retain exact scope, eligible fallbacks and established dependency order. Prevent Uniswap V3 Arbitrum-only connector from being assigned to Aave, other versions or unsupported networks. Record planned skips separately from provider evidence.

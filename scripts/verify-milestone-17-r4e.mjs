@@ -1,0 +1,11 @@
+import {readFileSync} from 'node:fs';
+const requireAll=(path,values)=>{const source=readFileSync(path,'utf8');for(const value of values)if(!source.includes(value))throw Error(`R4-E missing ${value} in ${path}`);};
+requireAll('packages/intelligence/src/researchPlan.ts',['m17-r4e-v1','requirementAssociation','evidencePriorities','not_assessed_by_planner','annualYieldIllustration','candidate_evidence_not_sufficiency','optional_web_exact_tvl','targeted_web_required']);
+requireAll('packages/intelligence/src/evidencePacket.ts',['m17-r4e-v2','priorityCapabilities','omissionSummaryCount','omittedByStatus','EVIDENCE_PACKET_BUDGET_INVARIANT']);
+requireAll('packages/intelligence/src/publicSnapshots.ts',['readPublicSnapshot','chainTvls','protocolTotalTvlUsd','family_candidate','cache.delete(key)']);
+requireAll('packages/intelligence/src/index.ts',['defillama(invocation,subject,base,args.readCache)','snapshotFingerprint:snap.fingerprint','pinnedTokenConflict','persistIntelligenceEvidence(args.ownerUserId,evidence)']);
+requireAll('apps/worker/src/index.ts',['capabilityFirstExecution:','priorityCapabilities:evidencePriorities(requirements,researchPlan)','structuredSynthesisSources','capability.effect === \'read\'','await enforceCallLimit(task.id)','!route.supportingWorkerIds.length&&!previousReport']);
+requireAll('packages/models/src/index.ts',["tool_choice:optionalSearch?'auto':'required'","meteredCall(args.meter,provider,model,'web-research'",'max_tool_calls:budget.toolCalls']);
+requireAll('scripts/capability-first-report.sql',['BEGIN READ ONLY','capabilityFirstExecution','model_invocation']);
+requireAll('docs/MILESTONE-17-R4E-CAPABILITY-FIRST.md',['No migration','NOT proof of sufficiency','R4-F','not guaranteed']);
+console.log('PASS: M17-R4-E requirement-aware evidence priority, scoped public snapshot reuse, conservative optional search and metered capability-first research.');

@@ -41,7 +41,7 @@ test('R1 preserves bounded yield pool rows instead of serializing arrays as empt
   const source=readFileSync('packages/intelligence/src/index.ts','utf8');
   const branch=source.slice(source.indexOf("if(invocation.capabilityId==='protocol.yield.read')"),source.indexOf("const payload=object(await fetchJson('https://stablecoins.llama.fi"));
   assert.match(branch,/normalizedNetwork\(string\(p.chain\)\)!==network/);
-  assert.match(branch,/data:\{pools\}/);assert.doesNotMatch(branch,/jsonExcerpt\(pools\)/);
+  assert.match(branch,/data:\{pools,requestParameters:/);assert.doesNotMatch(branch,/jsonExcerpt\(pools\)/);
   assert.match(branch,/apyBase:number\(p.apyBase\)/);assert.match(branch,/apyReward:number\(p.apyReward\)/);
   assert.match(branch,/status:pools.length\?'partial':'unavailable'/);
 });

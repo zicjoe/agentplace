@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { buildResearchExecutionPlan } from './researchPlan.js';
-export { buildResearchExecutionPlan, researchPlanDiagnostics, researchPlanGapNote } from './researchPlan.js';
+export { buildResearchExecutionPlan, researchPlanDiagnostics, researchPlanGapNote, evidencePriorities, assessCapabilityFirst } from './researchPlan.js';
 import { buildIntelligenceEvidencePacket } from './evidencePacket.js';
+import { publicDatasetUrls, readPublicSnapshot, scopedProtocolSnapshot } from './publicSnapshots.js';
 import { getDatabasePool } from '@agent-place/db';
 import { normalizeTelegraphMappedInvocation } from '@agent-place/telegraph/runtime';
 import { pinnedTokenFor, pinnedTokenConflict, selectUnambiguousTokenCandidate, type TokenSearchCandidate } from './tokenIdentity.js';
@@ -235,15 +236,23 @@ async function coinGecko(invocation:IntelligenceInvocation, subject:Intelligence
   return makeEvidence(base,{status:'verified',summary:`CoinGecko market snapshot for ${string(coin.name)??subject.query}: ${number(row.usd)??'n/a'} USD.`,data:{coinId:id,name:string(coin.name),symbol:string(coin.symbol),market:row,resolvedAddress:resolved?.address},sourceUrl:`https://www.coingecko.com/en/coins/${encodeURIComponent(id)}`,limitations:['Market aggregates can differ across venues and update intervals.']});
 }
 
-async function defillama(invocation:IntelligenceInvocation, subject:IntelligenceSubject, base:ReturnType<typeof evidenceBase>):Promise<IntelligenceEvidence> {
+async function defillama(invocation:IntelligenceInvocation, subject:IntelligenceSubject, base:ReturnType<typeof evidenceBase>, readCache:Map<string,Promise<unknown>>):Promise<IntelligenceEvidence> {
+  const snapshot=async(dataset:keyof typeof publicDatasetUrls)=>readPublicSnapshot(readCache,dataset,url=>fetchJson(url,{headers:headers()}),()=>currentProviderRequestLedger()?.recordReuse('defillama'));
   if(invocation.capabilityId==='protocol.tvl.read'||invocation.capabilityId==='protocol.metrics.read') {
-    const protocols=array(await fetchJson('https://api.llama.fi/protocols',{headers:headers()})).map(object); const q=subject.query.toLowerCase();
-    const row=protocols.find((p)=>string(p.slug)?.toLowerCase()===q)||protocols.find((p)=>string(p.name)?.toLowerCase()===q)||protocols.find((p)=>string(p.name)?.toLowerCase().includes(q));
-    if(!row) return makeEvidence(base,{status:'unavailable',summary:'DefiLlama could not resolve this protocol.'});
-    return makeEvidence(base,{status:'verified',summary:`DefiLlama protocol snapshot: TVL ${number(row.tvl)??'n/a'} USD for ${string(row.name)??subject.query}.`,data:jsonExcerpt(row),sourceUrl:`https://defillama.com/protocol/${encodeURIComponent(string(row.slug)??subject.query)}`,limitations:['TVL is a provider-normalized protocol metric and should not be treated as solvency or safety.']});
+    const snap=await snapshot('protocols');
+    const network=normalizedNetwork(subject.network);
+    const match=scopedProtocolSnapshot(snap.payload,subject.query,network||undefined);
+    const provenance={requestParameters:{endpoint:publicDatasetUrls.protocols,subject:subject.query,network:network||null},snapshotFingerprint:snap.fingerprint};
+    if(!match)return makeEvidence(base,{status:'unavailable',summary:'DefiLlama could not uniquely resolve this protocol/version.',data:provenance,observedAt:snap.retrievedAt,limitations:['A protocol family can contain multiple versions. No arbitrary version was selected.']});
+    const {row,...metric}=match;
+    return makeEvidence(base,{status:metric.match==='exact'&&metric.tvlUsd!==null?'verified':'partial',
+      summary:`DefiLlama ${metric.name}: ${network?`${network} TVL`:'protocol total TVL'} ${metric.tvlUsd??'unavailable'} USD.`,
+      data:{scopedProtocolTvl:metric,providerProtocolRecord:jsonExcerpt(row),...provenance},observedAt:snap.retrievedAt,
+      sourceUrl:`https://defillama.com/protocol/${encodeURIComponent(metric.slug)}`,
+      limitations:['TVL is provider-normalized, not solvency, market-specific liquidity or safety. The raw protocol record may include cross-chain totals; use scopedProtocolTvl for the requested chain.','Observation time is dataset retrieval, not a provider-supplied market timestamp. Same snapshot fingerprint is not independent confirmation.',...(metric.match==='exact'?[]:['Protocol family match only; version requires confirmation.'])]});
   }
   if(invocation.capabilityId==='protocol.yield.read') {
-    const payload=object(await fetchJson('https://yields.llama.fi/pools',{headers:headers()})); const q=subject.query.toLowerCase();
+    const snap=await snapshot('yields'); const payload=object(snap.payload); const q=subject.query.toLowerCase();
     const network=normalizedNetwork(subject.network);
     const pools=array(payload.data).map(object).filter((p)=>{
       if(network&&normalizedNetwork(string(p.chain))!==network)return false;
@@ -255,11 +264,11 @@ async function defillama(invocation:IntelligenceInvocation, subject:Intelligence
       .map(p=>({pool:string(p.pool)??null,project:string(p.project)??null,chain:string(p.chain)??null,symbol:string(p.symbol)??null,
         tvlUsd:number(p.tvlUsd)??null,apy:number(p.apy)??null,apyBase:number(p.apyBase)??null,apyReward:number(p.apyReward)??null,
         underlyingTokens:array(p.underlyingTokens).filter(v=>typeof v==='string').slice(0,8)}));
-    return makeEvidence(base,{status:pools.length?'partial':'unavailable',summary:pools.length?`DefiLlama returned ${pools.length} subject-matched yield pools. Exact lending market, asset and activity still require confirmation.`:'No matching DefiLlama yield pools were found.',data:{pools},sourceUrl:'https://defillama.com/yields',limitations:['Displayed APY may include incentives and can change quickly; it is not a guarantee of return.','Pool matches are subject-scoped observations, not verified lending-market availability or available withdrawal liquidity.']});
+    return makeEvidence(base,{status:pools.length?'partial':'unavailable',summary:pools.length?`DefiLlama returned ${pools.length} subject-matched yield pools. Exact lending market, asset and activity still require confirmation.`:'No matching DefiLlama yield pools were found.',data:{pools,requestParameters:{endpoint:publicDatasetUrls.yields,subject:subject.query,network:network||null},snapshotFingerprint:snap.fingerprint},observedAt:snap.retrievedAt,sourceUrl:'https://defillama.com/yields',limitations:['Displayed APY may include incentives and can change quickly; it is not a guarantee of return.','Pool matches are subject-scoped observations, not verified lending-market availability or available withdrawal liquidity.']});
   }
-  const payload=object(await fetchJson('https://stablecoins.llama.fi/stablecoins?includePrices=true',{headers:headers()})); const q=subject.query.toLowerCase();
+  const snap=await snapshot('stablecoins'); const payload=object(snap.payload); const q=subject.query.toLowerCase();
   const assets=array(payload.peggedAssets).map(object); const row=assets.find((p)=>string(p.symbol)?.toLowerCase()===q)||assets.find((p)=>string(p.name)?.toLowerCase()===q)||assets.find((p)=>string(p.name)?.toLowerCase().includes(q));
-  return makeEvidence(base,{status:row?'verified':'unavailable',summary:row?`DefiLlama stablecoin snapshot for ${string(row.symbol)??subject.query}.`:'DefiLlama could not resolve this stablecoin.',data:row?jsonExcerpt(row):{},sourceUrl:'https://defillama.com/stablecoins',limitations:['Supply and peg data are provider-normalized observations, not an audit of reserves.']});
+  return makeEvidence(base,{status:row?(subject.network?'partial':'verified'):'unavailable',summary:row?`DefiLlama stablecoin snapshot for ${string(row.symbol)??subject.query}.`:'DefiLlama could not resolve this stablecoin.',data:{...(row?jsonExcerpt(row):{}),requestParameters:{endpoint:publicDatasetUrls.stablecoins,subject:subject.query,network:subject.network??null},snapshotFingerprint:snap.fingerprint},observedAt:snap.retrievedAt,sourceUrl:'https://defillama.com/stablecoins',limitations:['Supply and peg data are provider-normalized observations, not an audit of reserves.','Global stablecoin snapshot does not independently establish the requested chain or native contract state.']});
 }
 
 async function nansen(invocation:IntelligenceInvocation, subject:IntelligenceSubject, base:ReturnType<typeof evidenceBase>, resolved:ResolvedToken|null, readCache:Map<string,Promise<unknown>>):Promise<IntelligenceEvidence> {
@@ -463,7 +472,7 @@ async function invokeIntelligenceCandidate(args:{
   const { invocation, subject, base, resolved }=args;
   if(invocation.provider==='dexscreener') return dexScreener(invocation,subject,base,resolved,args.readCache);
   if(invocation.provider==='coingecko') return coinGecko(invocation,subject,base,resolved);
-  if(invocation.provider==='defillama') return defillama(invocation,subject,base);
+  if(invocation.provider==='defillama') return defillama(invocation,subject,base,args.readCache);
   if(invocation.provider==='nansen') return nansen(invocation,subject,base,resolved,args.readCache);
   if(invocation.provider==='goplus') return goPlus(invocation,subject,base,resolved);
   if(invocation.provider==='bubblemaps') return bubblemaps(invocation,subject,base,resolved);

@@ -62,7 +62,7 @@ export class ProviderRequestLedger {
 
   recordReuse(provider: string): void {
     // Never store cache keys; keys can include wallet addresses.
-    this.reuses.push(['dexscreener', 'nansen'].includes(provider) ? provider : 'other');
+    this.reuses.push(['dexscreener', 'nansen', 'defillama'].includes(provider) ? provider : 'other');
   }
 
   recordRetry(provider: string, waitMs: number): void {

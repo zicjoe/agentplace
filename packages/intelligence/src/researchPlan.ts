@@ -90,11 +90,6 @@ export function buildResearchExecutionPlan(subjects: readonly IntelligenceSubjec
   return plan;
 }
 
-function mentions(text: string, query: string): boolean {
-  const escaped = query.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return !!escaped && new RegExp(`(?:^|[^a-z0-9])${escaped}(?=$|[^a-z0-9])`, 'i').test(text);
-}
-
 // Association is deliberately lexical and advisory. An observed provider row
 // (even verified) never proves that a natural-language requirement is satisfied.
 export function researchPlanDiagnostics(plan: ResearchExecutionPlan, requirements: readonly { id: string; text: string }[], evidence: readonly IntelligenceEvidence[], nonLiveCapabilities: readonly string[]) {
@@ -109,11 +104,110 @@ export function researchPlanDiagnostics(plan: ResearchExecutionPlan, requirement
     });
     return { ...step, evidenceIds: rows.map(row => row.id), observations, observationStatus };
   });
-  return { ...plan, steps, nonLiveCapabilities: [...nonLiveCapabilities], requirements: requirements.map(requirement => ({ id: requirement.id, candidateStepIds: steps.filter(step => mentions(requirement.text, step.subject.query)).map(step => step.id), coverage: 'not_assessed_by_planner' as const })) };
+  return { ...plan, steps, requirementAssociationPolicy: CAPABILITY_FIRST_POLICY, nonLiveCapabilities: [...nonLiveCapabilities], requirements: requirements.map(requirement => requirementAssociation(requirement, steps)) };
 }
 
 export function researchPlanGapNote(plan: ResearchExecutionPlan): string {
   const skipped = plan.skipped.slice(0, 12).map(s => `${s.capabilityId}${s.subject ? ` / ${s.subject.query} / ${s.subject.network || 'network unresolved'}` : ''}: ${s.reason}`);
   if (!skipped.length && !plan.omittedRoutes && !plan.omittedSubjects) return '';
   return `Structured retrieval planning gaps (not provider failures or proof a market does not exist): ${skipped.join('; ')}. Additional skipped pairs: ${Math.max(0, plan.skipped.length - skipped.length)}; omitted routes: ${plan.omittedRoutes}; omitted subjects: ${plan.omittedSubjects}. Investigate relevant gaps using eligible evidence; explicitly disclose anything not established.`;
+}
+
+
+export const CAPABILITY_FIRST_POLICY = 'm17-r4e-v1';
+export type ResearchRequirementInput = {id:string;text:string};
+
+const families: readonly {key:string;pattern:RegExp;capabilities:readonly string[]}[] = [
+  {key:'yield',pattern:/\b(?:apy|apr|yield[s]?|supply rate[s]?|lending rate[s]?|interest rate[s]?|earnings|returns|incentives)\b/i,capabilities:['protocol.yield.read','lending.market.read','lending.yield.read']},
+  {key:'market',pattern:/\b(?:market exists|market existence|supply market[s]?|lending market[s]?|eligible market[s]?|native usdc|bridged variants?)\b/i,capabilities:['lending.market.read','protocol.yield.read','token.identity.resolve']},
+  {key:'withdrawal',pattern:/\b(?:withdraw\w*|utilization|utilisation|borrowed assets|supplied assets|available liquidity)\b/i,capabilities:['lending.market.read','lending.liquidity.read','protocol.yield.read']},
+  {key:'dex',pattern:/\b(?:dex|uniswap|liquidity provid\w*|pool[s]?|fee tier[s]?|trading fees|impermanent loss|concentrated.liquidity)\b/i,capabilities:['protocol.dex.metrics.read','protocol.yield.read','token.liquidity.analyze']},
+  {key:'tvl',pattern:/\b(?:tvl|total value locked)\b/i,capabilities:['protocol.tvl.read','protocol.metrics.read']},
+  {key:'stablecoin',pattern:/\b(?:depeg|peg risk|issuer risk|issuer and|reserves|stablecoin supply|stablecoin price)\b/i,capabilities:['stablecoin.market.read','stablecoin.supply.read','token.identity.resolve']},
+  {key:'risk',pattern:/\b(?:risk[s]?|security|governance|smart.contract)\b/i,capabilities:['token.security.assess','protocol.metrics.read','stablecoin.market.read']},
+  {key:'price',pattern:/\b(?:token price|market price|price of|price in usd)\b/i,capabilities:['token.market.read','stablecoin.market.read']},
+  {key:'wallet',pattern:/\b(?:wallet|portfolio|holder[s]?|deployer|smart money|accumulation)\b/i,capabilities:['wallet.activity.analyze','wallet.profile','wallet.cluster.analyze','wallet.performance.analyze','token.holders.analyze','token.deployer.analyze','smartmoney.flow.read','token.smartmoney.read','smartmoney.accumulation.detect']},
+];
+function mentions(text:string,value:string):boolean {
+  const safe=value.trim().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  return !!safe&&new RegExp(`(?:^|[^a-z0-9])${safe}(?=$|[^a-z0-9])`,'i').test(text);
+}
+export function requirementAssociation(requirement:ResearchRequirementInput,steps:readonly ResearchPlanStep[]) {
+  const text=requirement.text;
+  // Do not promote a metric merely because the user expressly forbade substituting it.
+  const positive=text.split(/\b(?:do not substitute|never substitute|not substitute|rather than substituting)\b/i)[0]??text;
+  const matched=families.filter(f=>f.pattern.test(positive));
+  const capabilities=[...new Set(matched.flatMap(f=>f.capabilities))];
+  const namedProtocols=[...new Set(steps.filter(s=>s.subject.kind==='protocol'&&mentions(positive,s.subject.query)).map(s=>s.subject.query))];
+  const namedNetworks=[...new Set(steps.flatMap(s=>s.subject.network&&mentions(positive,s.subject.network)?[s.subject.network]:[]))];
+  const candidateSteps=steps.filter(s=>capabilities.includes(s.capabilityId)&&(!namedProtocols.length||s.subject.kind!=='protocol'||namedProtocols.includes(s.subject.query))&&(!namedNetworks.length||!!s.subject.network&&namedNetworks.includes(s.subject.network)));
+  // Unknown vocabulary remains advisory; never treat an unmatched requirement as satisfied.
+  const fallback=matched.length?[]:steps.filter(s=>mentions(positive,s.subject.query));
+  const candidates=matched.length?candidateSteps:fallback;
+  return {id:requirement.id,families:matched.map(f=>f.key),candidateCapabilityIds:capabilities,candidateStepIds:candidates.map(s=>s.id),coverage:'not_assessed_by_planner' as const};
+}
+
+export function evidencePriorities(requirements:readonly ResearchRequirementInput[],plan:ResearchExecutionPlan):string[] {
+  const matches=requirements.flatMap(r=>requirementAssociation(r,plan.steps).families);
+  const primary=['yield','market','withdrawal','dex','price','stablecoin','wallet','tvl','risk'];
+  return [...new Set(primary.filter(k=>matches.includes(k)).flatMap(k=>families.find(f=>f.key===k)?.capabilities??[]))];
+}
+
+const finite=(x:unknown):x is number=>typeof x==='number'&&Number.isFinite(x);
+const record=(x:unknown):Record<string,unknown>=>x&&typeof x==='object'&&!Array.isArray(x)?x as Record<string,unknown>:{};
+export function annualYieldIllustration(principalUsd:number,apyPercent:number):number|null {
+  if(!finite(principalUsd)||principalUsd<0||!finite(apyPercent)||apyPercent< -100)return null;
+  const result=principalUsd*apyPercent/100;
+  return Number.isFinite(result)&&Math.abs(result)<=Number.MAX_SAFE_INTEGER/100?Math.round(result*100)/100:null;
+}
+export function candidateYieldIllustrations(request:string,evidence:readonly IntelligenceEvidence[],includedIds:readonly string[]) {
+  // Only a single explicit USD principal and exact single-symbol candidate pool.
+  // This is arithmetic, NOT confirmation of the market, available liquidity, or net earnings.
+  const amounts=[...request.matchAll(/\$\s*(\d[\d,]*(?:\.\d{1,2})?)(?![\d.])/g)];
+  if(amounts.length!==1||!/\b(?:earn|return[s]?|yield|apy|lending)\b/i.test(request))return [];
+  const principal=Number(amounts[0]![1]!.replace(/,/g,''));
+  if(!finite(principal)||principal<=0||principal>1e12)return [];
+  const symbols=[...new Set(evidence.filter(e=>e.subjectKind==='stablecoin'&&mentions(request,e.subjectQuery)).map(e=>e.subjectQuery.toUpperCase()))];
+  if(symbols.length!==1)return [];
+  const results:Array<{evidenceId:string;subject:string;network:string;pool:string;symbol:string;principalUsd:number;apyPercent:number;annualGrossUsd:number}>=[];
+  for(const e of evidence){
+    if(!includedIds.includes(e.id)||e.capabilityId!=='protocol.yield.read'||!['verified','partial'].includes(e.status)||!e.network||!Array.isArray(e.data.pools))continue;
+    for(const value of e.data.pools){
+      const pool=record(value);
+      if(pool.symbol!==symbols[0]||typeof pool.pool!=='string'||!pool.pool||typeof pool.chain!=='string'||pool.chain.toLowerCase()!==e.network||!finite(pool.apy))continue;
+      const annualGrossUsd=annualYieldIllustration(principal,pool.apy);
+      if(annualGrossUsd===null)continue;
+      results.push({evidenceId:e.id,subject:e.subjectQuery,network:e.network,pool:pool.pool,symbol:symbols[0]!,principalUsd:principal,apyPercent:pool.apy,annualGrossUsd});
+      if(results.length>=6)return results;
+    }
+  }
+  return results;
+}
+
+/** Very narrow synthesis eligibility: exact provider protocol/version, chain,
+ * verified scoped TVL and fresh retrieval. No lending, risk, comparison or follow-up.
+ * Optional web is never enabled based solely on an LLM-generated requirement.
+ */
+export function assessCapabilityFirst(args:{request:string;requirements:readonly ResearchRequirementInput[];plan:ResearchExecutionPlan;evidence:readonly IntelligenceEvidence[];includedIds:readonly string[];allowNarrowSynthesis:boolean;now?:number}) {
+  const assessments=args.requirements.map(r=>{
+    const association=requirementAssociation(r,args.plan.steps);
+    const relevant=args.plan.steps.filter(s=>association.candidateStepIds.includes(s.id));
+    const records=args.evidence.filter(e=>relevant.some(s=>s.capabilityId===e.capabilityId&&s.subject.kind===e.subjectKind&&s.subject.query===e.subjectQuery&&(!s.subject.network||s.subject.network===e.network)&&(!s.subject.address||s.subject.address===e.address)&&s.candidates.some(c=>c.implementationId===e.implementationId&&c.provider===e.provider)));
+    return {...association,verifiedRecords:records.filter(e=>e.status==='verified').length,partialRecords:records.filter(e=>e.status==='partial').length,unavailableRecords:records.filter(e=>e.status==='unavailable'||e.status==='error').length,assessment:records.length?'candidate_evidence_not_sufficiency':'no_candidate_evidence'};
+  });
+  const requestMatch=/^what is (?:the )?(?:current |latest )?(?:tvl|total value locked) (?:of|for) ([a-z0-9][a-z0-9 -]{1,60}) on (arbitrum|base|ethereum|bnb|solana)\??$/i.exec(args.request.trim());
+  const now=args.now??Date.now();
+  const subject=requestMatch?.[1]?.trim().toLowerCase();const network=requestMatch?.[2]?.toLowerCase();
+  const requirementSafe=args.requirements.length>0&&args.requirements.every(r=>/\b(?:tvl|total value locked|source|citation|observation time|timestamp|read.only|do not execute)\b/i.test(r.text)&&! /\b(?:yield|apy|liquidity|risk|compare|borrow|withdraw|trend|history|historical|change|forecast|transaction cost|fees|multiple sources|independent|cross.check)\b/i.test(r.text));
+  const scoped=args.evidence.filter(e=>{
+    const metric=record(e.data.scopedProtocolTvl);
+    return !!subject&&e.status==='verified'&&e.provider==='defillama'&&e.capabilityId==='protocol.tvl.read'&&e.subjectQuery.toLowerCase()===subject&&e.network===network&&metric.network===network&&metric.match==='exact'&&finite(metric.tvlUsd)&&metric.tvlUsd>=0&&!!e.sourceUrl&&args.includedIds.includes(e.id)&&now-Date.parse(e.observedAt)>=0&&now-Date.parse(e.observedAt)<=120000;
+  });
+  const eligible=args.allowNarrowSynthesis&&!!requestMatch&&requirementSafe&&args.plan.subjects.length===1&&scoped.length===1;
+  const calculations=candidateYieldIllustrations(args.request,args.evidence,args.includedIds);
+  const gaps=assessments.map(a=>`${a.id}: ${a.assessment}; candidate records verified=${a.verifiedRecords}, partial=${a.partialRecords}, unavailable/error=${a.unavailableRecords}`).join('\n');
+  const note=[`CAPABILITY-FIRST ASSESSMENT (${CAPABILITY_FIRST_POLICY}): Candidate evidence counts are NOT verification of requirement sufficiency. Reuse material structured facts; do not rediscover them unnecessarily. Check exact asset, market, scope and freshness. Target web investigation at missing, partial, conflicting or insufficient requirements; never use protocol TVL as available withdrawal liquidity.`,gaps,
+    ...(eligible?['Narrow exact chain TVL observation is available. Web search is optional only for this narrow request; use it if evidence is insufficient. Attribute the source and retrieval time.']:[]),
+    ...(calculations.length?[`DETERMINISTIC HYPOTHETICAL CALCULATIONS: ${JSON.stringify(calculations)}. Formula principal USD × displayed annual APY / 100; assumes USD value and APY stay constant for one year. Candidate pools are not confirmed native-asset or lending markets; exclude fees, changes in rates and losses. Use only if the exact market is independently established; otherwise disclose uncertainty.`]:[])].join('\n');
+  return {policyVersion:CAPABILITY_FIRST_POLICY,mode:eligible?'optional_web_exact_tvl':'targeted_web_required',assessments,calculations,eligibleEvidenceIds:eligible?scoped.map(e=>e.id):[],note} as const;
 }

@@ -19,7 +19,7 @@ for(const token of ['intelligence_evidence','token.market.read','token.liquidity
 const hardening=readFileSync('packages/db/migrations/0008_zero_cost_intelligence_hardening.sql','utf8');
 for(const token of ['protocol.dex.metrics.read','etherscan-token-deployer-v1','etherscan-wallet-activity-v1','alchemy-solana-token-holders-v1','alchemy-wallet-profile-v1','thegraph-uniswap-v3-arbitrum-v1','blockscout-token-holders-v1']) if(!hardening.includes(token)) throw new Error(`M5B.1 zero-cost migration missing ${token}`);
 
-const intel=readFileSync('packages/intelligence/src/index.ts','utf8');
+const intel=readFileSync('packages/intelligence/src/index.ts','utf8')+'\n'+readFileSync('packages/intelligence/src/publicSnapshots.ts','utf8');
 for(const token of ['concentrationMetrics','ETHERSCAN_API_KEY','ALCHEMY_API_KEY','THEGRAPH_API_KEY','getTokenHoldersAtSlot','getTokenSupply','api.etherscan.io/v2/api','gateway.thegraph.com/api/subgraphs/id','collectRoutedIntelligence','intelligenceEvidencePrompt','api.dexscreener.com','api.nansen.ai','api.gopluslabs.io','GOPLUS_APP_KEY','GOPLUS_APP_SECRET','api/v1/token','expires_in','api.bubblemaps.io','yields.llama.fi','stablecoins.llama.fi','deriveAccumulation','does not prove common ownership']) if(!intel.includes(token)) throw new Error(`M5B.1 intelligence fabric missing ${token}`);
 
 const worker=readFileSync('apps/worker/src/index.ts','utf8');

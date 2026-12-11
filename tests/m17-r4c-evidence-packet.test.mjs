@@ -20,7 +20,7 @@ test('oversized metadata or raw excerpts are not cut or presented as complete fa
 test('empty evidence is explicit, not a zero-valued market observation',()=>run(`const p=build([]);assert.equal(p.diagnostics.collectedRecords,0);assert.equal(p.diagnostics.includedRecords,0);assert.equal(p.prompt,'No structured provider intelligence was collected for this Job.');`));
 test('lead and specialist consume same packet, retain private context and raw runtime evidence, log only packet diagnostics after completed call',()=>{
   const worker=readFileSync('apps/worker/src/index.ts','utf8'),intel=readFileSync('packages/intelligence/src/index.ts','utf8');
-  assert.match(worker,/const evidencePacket = intelligenceEvidencePromptPacket\(structuredEvidence\)/);
+  assert.match(worker,/const evidencePacket = intelligenceEvidencePromptPacket\(structuredEvidence,\{priorityCapabilities:/);
   assert.match(worker,/intelligenceEvidence:args.providerEvidencePrompt/);assert.match(worker,/intelligenceEvidence:providerEvidencePrompt/);
   assert.match(worker,/researchEvidencePacket:args.evidencePacketDiagnostics/);assert.match(worker,/researchEvidencePacket:evidencePacket.diagnostics/);
   assert.match(worker,/researchPromptCharacters:\{system:specialistSystem.length,user:specialistInput.length\}/);
