@@ -41,3 +41,5 @@ M12 Workflow Studio continuity adds `0020_creator_workflow_builder_conversations
 Adds M13 append-only service billing ledger/usage events, deterministic spend controls, marketplace offers/entitlements/subscriptions, creator gross-revenue attribution, testnet-only USDC service-payment evidence and owner-scoped Worker/capability quarantine records. Billing service balance is never wallet capital and commercial acquisition never creates authority.
 
 M14 adds `0023_launch_readiness_observability.sql` for non-financial Worker/Scheduler runtime heartbeat state used by `/ready`.
+
+- `0033_deterministic_research_result.sql` — M17-R4-H.4 adds a nullable non-model research audit on `intelligence_task`, populated only by the guarded atomic completion path. Apply before deploying the new Worker. No authority, financial execution or metering schema changes.

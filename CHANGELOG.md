@@ -1,3 +1,9 @@
+# M17-R4-H.4 review candidate — Deterministic intelligence fast path
+
+- For a narrow fresh exact TVL question, require explicit supported requirement forms, one verified task/Job-scoped DeFiLlama observation, automatic Manager context, pinned installed first-party researcher, no private guidance, and existing Router/budget/eligibility gates. All uncertain or protected cases retain normal research.
+- Commit the non-model audit, Job and Manager report messages, stage transitions, Worker release and task/Job completion atomically. Migration 0033 adds a nullable task result audit; no synthetic model run, model invocation, extra paid operation, dependency or authority change.
+- Add same-fixture branch benchmark, guarded commit callback tests, H.3 historical baseline, and owner-scoped export support. Full build, PostgreSQL execution and production acceptance pending.
+
 # M17-R4-H.3 review candidate — Worker-specific evidence projection
 
 - Apply bounded scope-specific evidence packets to eligible distinct automatic specialist assignments only; preserve full shared context for protected, broad, unclear and recovered work. Preserve relevant observations, dependencies, fields and explicit gaps; no change to lead evidence or authority.

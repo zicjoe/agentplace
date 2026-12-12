@@ -51,7 +51,7 @@ function auditCalculation(c:Calculation,rows:readonly IntelligenceEvidence[],req
   return {...c,state:valid?'arithmetic_verified':'unverified',reason:valid?'hypothetical_gross_annual_arithmetic_only':'input_or_result_mismatch',marketVerified:false,modelClaimVerified:false};
 }
 
-export function verifyResearchCoverage(args:{taskId:string;jobId:string;request:string;requirements:readonly ResearchRequirementInput[];plan:PlanDiagnostics;evidence:readonly IntelligenceEvidence[];includedIds:readonly string[];calculations:readonly Calculation[];supportingWorkerIds:readonly string[];specialistSteps:readonly SpecialistStep[];allowExactTvl:boolean;replayedSynthesis:boolean;now:number;leadSourceCount:number;leadModelSourceCount:number;leadWebSearchCalls:number|null;leadWebSearchCountBasis:string|null}) {
+export function verifyResearchCoverage(args:{taskId:string;jobId:string;request:string;requirements:readonly ResearchRequirementInput[];plan:PlanDiagnostics;evidence:readonly IntelligenceEvidence[];includedIds:readonly string[];calculations:readonly Calculation[];supportingWorkerIds:readonly string[];specialistSteps:readonly SpecialistStep[];allowExactTvl:boolean;replayedSynthesis:boolean;now:number;leadSourceCount:number;leadModelSourceCount:number;leadWebSearchCalls:number|null;leadWebSearchCountBasis:string|null;leadExecutionMode?:'no_model_invoked'}) {
   const rows=args.evidence.filter(e=>e.taskId===args.taskId&&e.jobId===args.jobId);
   const plannedIds=new Set(args.plan.steps.flatMap(s=>s.evidenceIds));
   const scoped=rows.filter(e=>plannedIds.has(e.id));
@@ -69,7 +69,7 @@ export function verifyResearchCoverage(args:{taskId:string;jobId:string;request:
   // snapshot may coexist with unresolved obligations and additional web analysis.
   const eligible=!!tvlRow&&!args.replayedSynthesis&&!conflicting&&values.length===1&&args.plan.subjects.length===1&&distinct(exact.map(f=>f.snapshotFingerprint)).length===1;
   const fact:TvlFact|null=eligible&&tvlRow?{...tvlRow,evidenceIds:distinct(exact.flatMap(f=>f.evidenceIds))}:null;
-  const deterministicAnswer=!!fact&&args.allowExactTvl&&args.leadWebSearchCalls===0&&args.leadWebSearchCountBasis==='provider_reported'&&args.leadModelSourceCount===0;
+  const deterministicAnswer=!!fact&&args.allowExactTvl&&args.leadWebSearchCalls===0&&(args.leadWebSearchCountBasis==='provider_reported'||(args.leadExecutionMode==='no_model_invoked'&&args.leadWebSearchCountBasis==='not_invoked'))&&args.leadModelSourceCount===0;
   const audits:RequirementAudit[]=args.requirements.map(r=>{
     const a=args.plan.requirements.find(x=>x.id===r.id);
     const stepIds=new Set(a?.candidateStepIds??[]);
@@ -132,7 +132,7 @@ export function verifyResearchCoverage(args:{taskId:string;jobId:string;request:
   const counts:Record<CoverageState,number>={verified:0,partial:0,unverified:0,conflicting:0,unavailable:0};
   for(const audit of audits)counts[audit.state]++;
   return {policyVersion:COVERAGE_VERIFICATION_POLICY,assessmentScope:'structured_evidence_only',assessedAt:new Date(args.now).toISOString(),
-    reportMode:deterministicAnswer?'deterministic_exact_tvl':'model_analysis_with_audit',replayedSynthesis:args.replayedSynthesis,modelReportVerification:'not_performed',leadWebSearchCalls:args.leadWebSearchCalls,leadWebSearchCountBasis:args.leadWebSearchCountBasis,
+    reportMode:deterministicAnswer?'deterministic_exact_tvl':'model_analysis_with_audit',...(args.leadExecutionMode?{leadExecutionMode:args.leadExecutionMode}:{}),replayedSynthesis:args.replayedSynthesis,modelReportVerification:'not_performed',leadWebSearchCalls:args.leadWebSearchCalls,leadWebSearchCountBasis:args.leadWebSearchCountBasis,
     requirements:audits,counts,scopedObligationCounts,facts:fact?[fact]:[],factVerification:{status:fact?'verified_provider_snapshot':'not_established',reason:fact?'exact_scoped_provider_snapshot':args.replayedSynthesis?'replayed_report_not_reverified':!match?'unsupported_request_shape':conflicting?'same_snapshot_value_conflict':values.length>1?'different_snapshot_values':!exact.length?'no_exact_typed_observation':!fresh.length?'retrieval_stale_or_future':!tvlRow?'required_tvl_row_not_included':args.plan.subjects.length!==1?'subject_count_not_one':'multiple_snapshot_groups',independentOfReportEligibility:true,reportPolicyAllowsDeterministicRendering:args.allowExactTvl,deterministicAnswerRendered:deterministicAnswer,providerMeasurementTime:fact?'unknown':'not_established'},exactTvlCheck:{candidateCount:exact.length,freshCandidateCount:fresh.length,distinctValues:values.length,sameSnapshotConflict:conflicting},
     sourceSummary:{records:rows.length,knownSnapshotGroups:snapshotGroups.size,recordsWithoutFingerprint:rows.filter(e=>!fingerprint(e)).length,sharedSnapshots:[...snapshotGroups].filter(([,ids])=>ids.length>1).map(([key,ids])=>({key,evidenceIds:ids})),leadSourceReferenceCount:args.leadSourceCount,independentCorroboration:'not_established'},
     calculations:args.replayedSynthesis?[]:args.calculations.map(c=>auditCalculation(c,rows,args.request)),
@@ -182,4 +182,59 @@ export function renderVerifiedResearch(answer:string,requirements:readonly Resea
   if(audit.sourceSummary.sharedSnapshots.length)table.push('','Shared provider snapshots are not independent corroboration.');
   if(audit.calculations.length)table.push('','Arithmetic checks apply only to the recorded hypothetical gross calculation inputs, not market validity, future returns or arbitrary figures in the analysis.');
   return `${body}\n\n${table.join('\n')}`.trim();
+}
+
+
+export const DETERMINISTIC_FAST_PATH_POLICY='m17-r4h.4-v1';
+export interface DeterministicFastPathDiagnostics {policyVersion:typeof DETERMINISTIC_FAST_PATH_POLICY;mode:'research_fallback'|'deterministic_exact_tvl';blockers:string[];avoidedLeadModelInvocations:number;leadResearchModelInvoked:boolean|null;leadWebSearchCalls:number|null;measurementScope:'downstream_research_only';}
+
+/** Explicit allowlist of complete requirement forms, not keyword sufficiency.
+ * The original request must itself match the narrow exact TVL grammar. Unknown
+ * planner wording (even if it mentions TVL) retains the existing model path. */
+export function deterministicTvlFastPath(args:Omit<Parameters<typeof verifyResearchCoverage>[0], 'allowExactTvl'|'leadWebSearchCalls'|'leadWebSearchCountBasis'|'leadModelSourceCount'|'leadSourceCount'|'leadExecutionMode'>&{
+  contextEligible:boolean; optionalExactTvl:boolean; eligibleEvidenceIds:readonly string[];
+}):{diagnostics:DeterministicFastPathDiagnostics;result:{audit:ResearchCoverageVerification;answer:string}|null} {
+  const blockers:string[]=[];
+  const match=/^what is (?:the )?(?:current |latest )?(?:tvl|total value locked) (?:of|for) ([a-z0-9][a-z0-9 -]{1,60}) on (arbitrum|base|ethereum|bnb|solana)\??$/i.exec(args.request.trim());
+  if(!args.contextEligible||args.replayedSynthesis||args.supportingWorkerIds.length||args.specialistSteps.length)blockers.push('protected_context_or_recovery');
+  if(!args.optionalExactTvl)blockers.push('capability_first_not_eligible');
+  if(!match)blockers.push('unsupported_request_shape');
+  const normalize=(s:string)=>s.trim().toLowerCase().replace(/[–—]/g,'-').replace(/\s+/g,' ').replace(/\.$/,'');
+  const subject=match?.[1]??'',network=match?.[2]??'';
+  const amountForms=[
+    `Report the latest available TVL for ${subject} on ${network}, not ${subject.split(' ')[0]}-wide or cross-chain TVL.`,
+    `Identify the latest available TVL for ${subject} on ${network}, rather than ${subject.split(' ')[0]}-wide or cross-chain TVL.`,
+    `Report the current TVL of ${subject} on ${network}.`,
+    `Report the current TVL for ${subject} on ${network}.`,
+    `Report the latest available TVL for ${subject} on ${network}.`,
+    'Report the TVL amount and currency.',
+    'Report the TVL value in USD.',
+  ].map(normalize);
+  const auxiliaryForms=[
+    'Give the observation time or date and identify the source of the figure.',
+    'Provide the observation time and source for the reported value.',
+    'Provide the retrieval time and source.',
+    'Provide the source and retrieval timestamp.',
+    'State the source and observation time.',
+    `Verify that the figure is scoped to ${subject} on ${network}.`,
+    `Verify that the figure is scoped to ${subject} on ${network} rather than a broader figure.`,
+    `Verify that the figure is scoped to ${subject} on ${network} rather than cross-chain TVL.`,
+    `State clearly if an ${subject}-specific ${network} figure cannot be verified.`,
+    `If a current ${network}-specific ${subject} figure cannot be verified, state that limitation rather than substituting another TVL figure.`,
+    'Do not execute transactions.',
+  ].map(normalize);
+  if(!args.requirements.length||!args.requirements.some(r=>amountForms.includes(normalize(r.text)))||args.requirements.some(r=>r.appliesTo?.length||![...amountForms,...auxiliaryForms].includes(normalize(r.text))))blockers.push('unsupported_requirement_wording');
+  // First release: exactly one planned TVL retrieval and one persisted observation.
+  // More complex plans, partial/error rows, unknown provenance, or omitted rows
+  // deliberately remain on the normal research path.
+  const row=args.evidence[0],step=args.plan.steps[0],scope=args.plan.subjects[0];
+  if(args.evidence.length!==1||args.plan.steps.length!==1||args.plan.subjects.length!==1||args.plan.omittedRoutes||args.plan.omittedSubjects||args.plan.skipped.length||args.plan.nonLiveCapabilities.length||args.calculations.length||
+    !row||!step||!scope||scope.kind!=='protocol'||canonical(scope.query)!==canonical(subject)||scope.network!==network.toLowerCase()||step.capabilityId!=='protocol.tvl.read'||step.evidenceIds.length!==1||step.evidenceIds[0]!==row.id||args.includedIds.length!==1||args.includedIds[0]!==row.id||args.eligibleEvidenceIds.length!==1||args.eligibleEvidenceIds[0]!==row.id||row.capabilityId!=='protocol.tvl.read'||row.status!=='verified'||Date.parse(row.fetchedAt)>args.now)blockers.push('not_single_exact_planned_observation');
+  const fallback=():{diagnostics:DeterministicFastPathDiagnostics;result:null}=>({diagnostics:{policyVersion:DETERMINISTIC_FAST_PATH_POLICY,mode:'research_fallback' as const,blockers,avoidedLeadModelInvocations:0,leadResearchModelInvoked:null,leadWebSearchCalls:null,measurementScope:'downstream_research_only' as const},result:null});
+  if(blockers.length)return fallback();
+  const audit=verifyResearchCoverage({...args,allowExactTvl:true,leadExecutionMode:'no_model_invoked',leadWebSearchCalls:0,leadWebSearchCountBasis:'not_invoked',leadSourceCount:1,leadModelSourceCount:0});
+  if(audit.reportMode!=='deterministic_exact_tvl'||audit.facts.length!==1){blockers.push('typed_fact_not_established');return fallback();}
+  const diagnostics:DeterministicFastPathDiagnostics={policyVersion:DETERMINISTIC_FAST_PATH_POLICY,mode:'deterministic_exact_tvl',blockers,avoidedLeadModelInvocations:1,leadResearchModelInvoked:false,leadWebSearchCalls:0,measurementScope:'downstream_research_only'};
+  const answer=renderVerifiedResearch('',args.requirements,audit)+'\n\nThis answer was generated directly from the recorded provider observation without a downstream research-model invocation. The earlier Manager planning invocation is separate. Independent corroboration is not established.\n\nThe coverage audit assesses the recorded requirements; semantic completeness against arbitrary requests is not independently established.';
+  return {diagnostics,result:{audit,answer}};
 }

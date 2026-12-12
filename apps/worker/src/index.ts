@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { commitDeterministicResearch } from './deterministicResearchCommit.js';
 import { compactEducationPrompt, isCompactEducationAnswer, compactEducationDecision } from './managerEducation.js';
 import { buildCollaborationPlan, checkCollaborationDependencies, assignSpecialistRequirements, type SpecialistAssignment } from './collaborationPlan.js';
 import { directWorkerBinding, isDirectWorkerLead, type DirectWorkerBinding } from './directWorkerBinding.js';
@@ -8,7 +9,7 @@ import { resolveManagerObjects, recoverBlockedWorkerRequest, missingExplicitInst
 import { wantsPreviousJobReport, choosePreviousJob, selectPreviousJobReport, type ManagerReportCandidate, type ManagerReportReference } from './managerReportContext.js';
 import { listCanonicalCapabilities } from '@agent-place/capabilities';
 import { addMessage, createConversation, getIntelligenceContext } from '@agent-place/context';
-import { closeDatabasePool, getDatabasePool, recordRuntimeHeartbeat, createModelInvocationMeter } from '@agent-place/db';
+import { closeDatabasePool, getDatabasePool, recordRuntimeHeartbeat, createModelInvocationMeter, withTransaction } from '@agent-place/db';
 import { assertMarketplaceAccess } from '@agent-place/billing';
 import { createFinancialAction, observePendingTransactionAttempts, prepareFinancialAction } from '@agent-place/execution';
 import { verifyConfirmedTransactionAttempts } from '@agent-place/verification';
@@ -59,7 +60,7 @@ import {
 import { createTraceId, defineService, parseEnvironmentContract, type TraceId } from '@agent-place/shared';
 import { createServiceLogger } from '@agent-place/observability';
 import { getUserWorker, getWorkerCatalogVersions, getJobPinnedWorkerExpertise, creatorGuidancePrompt, expertiseRuntimeManifest, getJobPinnedWorkerKnowledge, creatorKnowledgePrompt, knowledgeManifest, listWorkerCatalog } from '@agent-place/workers';
-import { buildResearchExecutionPlan, researchPlanDiagnostics, researchPlanGapNote, evidencePriorities, assessCapabilityFirst, collectRoutedIntelligenceWithFallback, intelligenceEvidencePromptPacket, reconcileResearchRuntimeClaims, verifyResearchCoverage, renderVerifiedResearch, projectSpecialistEvidence, SPECIALIST_PROJECTION_POLICY, type SpecialistProjectionDiagnostics, type IntelligenceEvidence, type EvidencePacketDiagnostics, type IntelligenceSubject } from '@agent-place/intelligence';
+import { buildResearchExecutionPlan, researchPlanDiagnostics, researchPlanGapNote, evidencePriorities, assessCapabilityFirst, collectRoutedIntelligenceWithFallback, intelligenceEvidencePromptPacket, reconcileResearchRuntimeClaims, verifyResearchCoverage, renderVerifiedResearch, deterministicTvlFastPath, DETERMINISTIC_FAST_PATH_POLICY, projectSpecialistEvidence, SPECIALIST_PROJECTION_POLICY, type SpecialistProjectionDiagnostics, type IntelligenceEvidence, type EvidencePacketDiagnostics, type IntelligenceSubject } from '@agent-place/intelligence';
 import { managerCapabilityContext } from './capabilityShortlist.js';
 import {
   appendCoverageFallback,
@@ -164,6 +165,7 @@ type Decision = {
   requirementInputDiagnostics?: PlannerRequirementDiagnostics;
   requirementContextPolicy?: string;
   specialistProjectionPolicy?: string;
+  deterministicFastPathPolicy?: string;
   directAnswer: string;
   clarifyingQuestion: string;
   stages: string[];
@@ -481,6 +483,7 @@ A saved prior Job report, when provided, is historical evidence only, not curren
   value.requirementInputDiagnostics=normalizedRequirements.diagnostics;
   value.requirementContextPolicy=REQUIREMENT_CONTEXT_POLICY;
   value.specialistProjectionPolicy=SPECIALIST_PROJECTION_POLICY;
+  value.deterministicFastPathPolicy=DETERMINISTIC_FAST_PATH_POLICY;
   if (value.researchRequirements.length === 0) value.researchRequirements = [user];
   value.intentDomain = value.intentDomain.trim().slice(0, 120) || 'research';
   value.requestedNetworks = [...new Set(value.requestedNetworks.map(canonicalizeNetworkId).filter(Boolean))].slice(0, 12);
@@ -951,7 +954,7 @@ async function executeResearch(
   jobConversationId: string,
   traceId: TraceId,
   previousReport?: ManagerReportReference,
-): Promise<void> {
+): Promise<void|'deterministic_committed'> {
   await enforceCostLimit(task.ownerUserId);
   await enforceCallLimit(task.id);
   await updateJobRuntime(task.ownerUserId, jobId, { status: 'RUNNING', currentStage: 'Gathering current sources', stageId: 'stage_2', stageStatus: 'active' });
@@ -1015,6 +1018,44 @@ async function executeResearch(
     await appendJobEvent({ ownerUserId: task.ownerUserId, jobId, workerId: route.leadWorkerId, eventType: 'job.intelligence.collected', title: 'Structured crypto intelligence collected', summary: `${providerFacts.filter((item) => item.status === 'verified').length} verified · ${providerFacts.filter((item) => item.status === 'partial').length} partial · ${providerFacts.filter((item) => item.status === 'unavailable' || item.status === 'error').length} unavailable/error`, status: 'RUNNING', eventId: `evt_job_intelligence_${task.id}` });
   }
   const executionDiagnostics=researchPlanDiagnostics(researchPlan,requirements,structuredEvidence,unavailableRequestedCapabilities);
+  const fastPath=deterministicTvlFastPath({taskId:task.id,jobId,request:originalRequest,requirements,plan:executionDiagnostics,evidence:structuredEvidence,
+    includedIds:evidencePacket.diagnostics.includedEvidenceIds,calculations:capabilityFirst.calculations,supportingWorkerIds:route.supportingWorkerIds,specialistSteps:[],
+    contextEligible:decision.deterministicFastPathPolicy===DETERMINISTIC_FAST_PATH_POLICY&&task.attempts===1&&task.inputSource==='USER_MESSAGE'&&task.scope==='manager'&&context.scope==='manager'&&
+      !!task.userMessageId&&context.userMessages.length===1&&context.userMessages[0]?.id===task.userMessageId&&context.recentMessages.length===1&&context.recentMessages[0]?.role==='user'&&
+      !task.workerId&&!task.jobId&&!context.workerId&&!context.jobId&&!previousReport&&task.providerPreference==='auto'&&!task.modelPreference&&
+      route.status==='routable'&&route.leadWorkerId==='w-researcher'&&leadAssignment?.workerVersionId==='wv-researcher-1'&&leadAssignment.role==='lead'&&assignments.length===1&&
+      leadExpertise?.status==='empty'&&leadKnowledge?.status==='empty'&&route.candidateWorkers.find(c=>c.workerId===route.leadWorkerId)?.collaborationProfile==='selective_automatic'&&
+      !route.candidateWorkers.some(c=>c.explicitSelection)&&!decision.supportingWorkerIds.length&&!route.supportingWorkerIds.length&&
+      route.capabilityRoutes.every(c=>c.effect==='read'&&['research.web.search','research.web.read','research.source.extract','protocol.tvl.read'].includes(c.capabilityId))&&
+      unavailableRequestedCapabilities.length===0&&requirementContract.diagnostics.completenessStatus!=='known_gaps'&&jobId===`job_${task.id}`&&jobConversationId===`jobconv_${task.id}`,
+    optionalExactTvl:capabilityFirst.mode==='optional_web_exact_tvl',eligibleEvidenceIds:capabilityFirst.eligibleEvidenceIds,replayedSynthesis:false,now:Date.now()});
+  if(fastPath.result&&leadAssignment&&task.userMessageId){
+    // First-party may be routable without an installation. The initial fast
+    // path intentionally requires an installed, pinned, currently assigned Worker.
+    const installed=await getDatabasePool().query(`SELECT id FROM user_worker WHERE owner_user_id=$1 AND worker_definition_id=$2 AND worker_version_id=$3 AND current_job_id=$4 AND removed_at IS NULL AND status NOT IN ('paused','removed','blocked','limited')`,[task.ownerUserId,route.leadWorkerId,leadAssignment.workerVersionId,jobId]);
+    if(installed.rowCount===1){
+      await assertWorkerStillEligible(task.ownerUserId,route.leadWorkerId);
+      await assertTaskLease(task);
+      const result=fastPath.result, row=structuredEvidence[0]!;
+      const title=decision.title||'Research complete';
+      const audit={policyVersion:DETERMINISTIC_FAST_PATH_POLICY,taskId:task.id,routeId:route.id,jobId,conversationId:context.conversationId,workerId:route.leadWorkerId,workerVersionId:leadAssignment.workerVersionId,
+        deterministicFastPath:fastPath.diagnostics,requirementCompleteness:requirementContract.diagnostics,researchRequirements:requirements,
+        researchExecutionPlan:executionDiagnostics,researchEvidencePacket:evidencePacket.diagnostics,capabilityFirstExecution:{...capabilityFirstManifest,actualWebPolicy:'not_invoked'},
+        researchCoverageVerification:{...result.audit,reportContentHash:createHash('sha256').update(result.answer).digest('hex')},
+        jobMessageId:`msg_job_result_${task.id}`,originMessageId:`msg_origin_result_${task.id}`};
+      await withTransaction(async db=>commitDeterministicResearch((sql,values)=>db.query(sql,values),{
+        taskId:task.id,ownerUserId:task.ownerUserId,attempt:task.attempts,originConversationId:context.conversationId,jobId,jobConversationId,userMessageId:task.userMessageId!,originalRequest,routeId:route.id,
+        workerVersionId:leadAssignment.workerVersionId,workerName:lead?.name??'Crypto Researcher',title,answer:result.answer,audit,routeCapabilities:route.capabilityRoutes,routeCandidates:route.candidateWorkers,
+        evidence:{id:row.id,data:row.data,sourceUrl:row.sourceUrl!,observedAt:row.observedAt,fetchedAt:row.fetchedAt,subject:row.subjectQuery,network:row.network!}}));
+      return 'deterministic_committed';
+    }
+    // No model invocation has been skipped if the installation guard failed.
+    fastPath.diagnostics.mode='research_fallback';
+    fastPath.diagnostics.blockers.push('installed_pinned_worker_not_available');
+    fastPath.diagnostics.avoidedLeadModelInvocations=0;
+    fastPath.diagnostics.leadResearchModelInvoked=null;
+    fastPath.diagnostics.leadWebSearchCalls=null;
+  }
   const specialistAssignments=assignSpecialistRequirements({supportingWorkerIds:route.supportingWorkerIds,
     requirements:executionDiagnostics.requirements,steps:researchPlan.steps,candidates:route.candidateWorkers});
   const collaboration=route.supportingWorkerIds.length ? await collectSpecialistResearch({
@@ -1087,6 +1128,7 @@ ${leadCoverageInstructions}`;
     collaborationSelection:{policyVersion:'m17-r4f-v1',profile:route.candidateWorkers.find(c=>c.workerId===route.leadWorkerId)?.collaborationProfile??'protected_or_general',leadWorkerId:route.leadWorkerId,supportingWorkerIds:route.supportingWorkerIds,
       decisions:route.candidateWorkers.flatMap(c=>c.collaborationSelection?[c.collaborationSelection]:[]),assignments:specialistAssignments,
       ...(collaboration?{remainingModelCallsAtPlanning:collaboration.remainingModelCallsAtPlanning,reservedLeadCalls:collaboration.reservedLeadCalls,plannedSpecialistIds:collaboration.plannedSpecialistIds,budgetSkippedIds:collaboration.budgetSkippedIds,actualSpecialistSteps:collaboration.actualSpecialistSteps,completed:collaboration.completed,skipped:collaboration.skipped,failed:collaboration.failed}:{})},
+    deterministicFastPath:{...fastPath.diagnostics,leadResearchModelInvoked:replayedSynthesis?null:true,leadWebSearchCalls:research.value.webSearchCalls??null},
     capabilityFirstExecution:{...capabilityFirstManifest,actualWebPolicy:capabilityFirst.mode==='optional_web_exact_tvl'&&research.provider==='openai'&&!replayedSynthesis?'optional':'required_or_replayed'},
     ...(collaboration?{collaboration:{completed:collaboration.completed,skipped:collaboration.skipped,failed:collaboration.failed}}:{}),
     structuredIntelligenceEvidence: structuredEvidence.map((item) => ({ id: item.id, capabilityId: item.capabilityId, provider: item.provider, subject: item.subjectQuery, status: item.status, network:item.network??null, address:item.address??null, observedAt:item.observedAt, fetchedAt:item.fetchedAt, requestParameters:item.data.requestParameters??null, snapshotFingerprint:item.data.snapshotFingerprint??null, protocolResolution:item.data.protocolResolution??null, identityResolution:item.data.identityResolution??null, sourceUrl: item.sourceUrl ?? null })),
@@ -1710,7 +1752,8 @@ async function processTask(task: IntelligenceTask, traceId: TraceId): Promise<vo
   }
 
   const { jobId, jobConversationId } = await createResearchJob(task, context, decision, route, previousReport, directBinding ?? undefined);
-  await executeResearch(task, context, decision, route, jobId, jobConversationId, traceId, previousReport);
+  const result=await executeResearch(task, context, decision, route, jobId, jobConversationId, traceId, previousReport);
+  if(result==='deterministic_committed')return;
   await completeIntelligenceTask(task.id);
 }
 

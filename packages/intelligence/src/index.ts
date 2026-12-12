@@ -11,7 +11,7 @@ import { ProviderHttpError, retryAfterMilliseconds, withBoundedProviderRetry, si
 import { extractNansenSmartMoneyUsdFlow, type SmartMoneyFlowSignal } from './flowSignals.js';
 import { ProviderRequestLedger, currentProviderRequestLedger, withProviderRequestLedger, classifyProviderFailure, type ProviderRequestOutcome } from './providerTelemetry.js';
 export { reconcileResearchRuntimeClaims } from './researchGrounding.js';
-export { verifyResearchCoverage, renderVerifiedResearch } from './coverageVerification.js';
+export { verifyResearchCoverage, renderVerifiedResearch, deterministicTvlFastPath, DETERMINISTIC_FAST_PATH_POLICY } from './coverageVerification.js';
 
 export type IntelligenceSubjectKind = 'token' | 'wallet' | 'protocol' | 'stablecoin';
 export interface IntelligenceSubject {

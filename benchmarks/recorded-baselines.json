@@ -8,7 +8,7 @@
       "requirements": [
         "Identify the latest available TVL for Aave V3 on Arbitrum, rather than Aave-wide or cross-chain TVL.",
         "Provide the observation time and source for the reported value.",
-        "State clearly if an Aave V3\u2013specific Arbitrum figure cannot be verified."
+        "State clearly if an Aave V3–specific Arbitrum figure cannot be verified."
       ],
       "subjects": [
         {
@@ -403,6 +403,93 @@
         "leadCoverageInstructionCharacters": 1447,
         "leadRequirementComponentCharacters": 4261
       }
+    },
+    "r4h3-b": {
+      "origin": "recorded_production_manifest_projection_and_specialist_manifest",
+      "assessedAt": "2026-12-12T16:15:42.302Z",
+      "requestShape": "shorter protected explicit team lending comparison without explicit per-market clause",
+      "requirements": [
+        "For each of the four requested protocol/network pairs, verify whether a relevant USDC supply market exists and identify the exact market and asset; do not assume market availability or invent addresses.",
+        "Distinguish native USDC from bridged USDC.e wherever relevant, including whether observations refer to different assets or markets.",
+        "For each verified market, report base supply APY with its source and observation time.",
+        "For each verified market, identify additional supplier incentives, their terms and duration where available, and distinguish them from base supply APY.",
+        "For each verified market, assess available withdrawal liquidity and whether reported figures are market-level rather than protocol-wide.",
+        "For each verified market, report utilization and explain how it affects withdrawal liquidity and rates.",
+        "For each verified market, explain withdrawal conditions, including any relevant restrictions, delays or dependence on available liquidity.",
+        "Assess material market, protocol, smart-contract, bridge or asset risks as applicable, distinguishing protocol-wide risks from market-specific risks.",
+        "Cite verifiable, dated evidence for material claims; identify conflicting, stale or unavailable observations and disclose unresolved information without substituting protocol-wide figures for market-level figures.",
+        "Ensure Crypto Researcher leads the source-backed synthesis and DeFi Manager contributes lending expertise, using shared evidence to avoid unnecessary duplicate research; do not execute transactions."
+      ],
+      "subjects": [
+        {
+          "kind": "protocol",
+          "query": "Aave",
+          "network": "arbitrum"
+        },
+        {
+          "kind": "protocol",
+          "query": "Aave",
+          "network": "base"
+        },
+        {
+          "kind": "protocol",
+          "query": "Compound",
+          "network": "arbitrum"
+        },
+        {
+          "kind": "protocol",
+          "query": "Compound",
+          "network": "base"
+        },
+        {
+          "kind": "stablecoin",
+          "query": "USDC",
+          "network": "arbitrum"
+        },
+        {
+          "kind": "stablecoin",
+          "query": "USDC",
+          "network": "base"
+        },
+        {
+          "kind": "stablecoin",
+          "query": "USDC.e",
+          "network": "arbitrum"
+        }
+      ],
+      "metrics": {
+        "requirementRows": 10,
+        "scopedObligations": 0,
+        "completenessStatus": "not_independently_established",
+        "typedFacts": 0,
+        "coverageCounts": {
+          "partial": 4,
+          "verified": 0,
+          "unverified": 5,
+          "conflicting": 0,
+          "unavailable": 1
+        },
+        "leadPromptCharacters": 31896,
+        "specialistPromptCharacters": 21606,
+        "combinedLeadSpecialistPromptCharacters": 53502,
+        "evidenceCharacters": 15935,
+        "legacyEvidenceCharacters": 32726,
+        "specialistEvidenceCharacters": 15935,
+        "projectionMode": "shared_full",
+        "projectionExcludedRecords": 0,
+        "structuredOperations": 12,
+        "operationsWithKnownOutboundAttempts": 12,
+        "outboundAttempts": 2,
+        "snapshotReuses": 10,
+        "knownSnapshotGroups": 2,
+        "leadWebSearchCalls": 3,
+        "leadWebSearchCountBasis": "provider_reported",
+        "specialistCompleted": 1,
+        "invocationEconomics": null,
+        "endToEndLatencyMs": null,
+        "answerQuality": null
+      },
+      "snapshot": null
     }
   }
 }
