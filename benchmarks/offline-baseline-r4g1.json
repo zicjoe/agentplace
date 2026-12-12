@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "policyVersion": "m17-r4h.1-v1",
+  "mode": "offline",
+  "paidProviderRequests": 0,
+  "correctnessGate": "passed",
+  "passed": 8,
+  "total": 8,
+  "results": [
+    {
+      "id": "education-routing",
+      "origin": "synthetic",
+      "status": "passed",
+      "metrics": {
+        "standaloneRole": "fast",
+        "contextualRole": "balanced",
+        "compactSystemCharacters": 470
+      }
+    },
+    {
+      "id": "exact-tvl",
+      "origin": "recorded_inputs_reconstructed_evidence",
+      "status": "passed",
+      "metrics": {
+        "typedFacts": 1,
+        "reportMode": "deterministic_exact_tvl",
+        "coverage": {
+          "verified": 0,
+          "partial": 2,
+          "unverified": 1,
+          "conflicting": 0,
+          "unavailable": 0
+        }
+      }
+    },
+    {
+      "id": "fact-independent-of-rendering",
+      "origin": "recorded_inputs_reconstructed_evidence",
+      "status": "passed",
+      "metrics": {
+        "typedFacts": 1,
+        "reportMode": "model_analysis_with_audit"
+      }
+    },
+    {
+      "id": "stale-conflicting-recovered-facts",
+      "origin": "synthetic_mutations",
+      "status": "passed",
+      "metrics": {
+        "negativeCases": 5,
+        "falseTypedFacts": 0
+      }
+    },
+    {
+      "id": "lending-matrix-and-coverage",
+      "origin": "recorded_requirements_synthetic_evidence",
+      "status": "passed",
+      "metrics": {
+        "represented": 28,
+        "expected": 28,
+        "requirementRows": 19,
+        "previousPlannerReplayObligations": 28,
+        "coverage": {
+          "verified": 0,
+          "partial": 12,
+          "unverified": 12,
+          "conflicting": 0,
+          "unavailable": 4
+        },
+        "packetCharacters": 14111,
+        "retainedPartial": 4,
+        "missingScopeNegativeCase": 1
+      }
+    },
+    {
+      "id": "arithmetic-not-market-verification",
+      "origin": "synthetic",
+      "status": "passed",
+      "metrics": {
+        "annualGrossUsd": 32,
+        "marketVerified": false
+      }
+    },
+    {
+      "id": "ambiguous-protocol-and-provider-recovery",
+      "origin": "synthetic",
+      "status": "passed",
+      "metrics": {
+        "mockLoads": 2,
+        "mockReuses": 1,
+        "failedReadRetried": true
+      }
+    },
+    {
+      "id": "automatic-and-protected-collaboration",
+      "origin": "synthetic",
+      "status": "passed",
+      "metrics": {
+        "automaticRetained": 1,
+        "protectedRetained": 2,
+        "budgetSkipped": 1
+      }
+    }
+  ],
+  "limitations": [
+    "Fixtures run selected pure production modules, not the full Worker/database orchestration.",
+    "Reconstructed evidence is not original raw provider data.",
+    "No model answer quality or production economic conclusions are established."
+  ],
+  "applicationBaseline": "R4-G.1",
+  "purpose": "Frozen fixture measurements before H.2/H.3/H.4; descriptive metrics, not economic conclusions."
+}

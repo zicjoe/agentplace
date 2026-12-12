@@ -1,4 +1,4 @@
--- AgentPlace R4-G.1 operator export for psql. No writes or model calls.
+-- AgentPlace R4-G.1 / H.1 operator export for psql. No writes or model calls.
 -- Required: \set owner_id '<your owner_user_id>'
 -- Optional: \set search 'Aave' (or conversation/task/Job ID; '' = latest)
 -- Optional: \set max_tasks 3 (clamped to 1..20)
@@ -52,6 +52,9 @@ WITH task_matches AS (
     SELECT t.latest_at, t.task_id,
         jsonb_build_object(
             'task_id', t.task_id,
+            'invocation_ledger_scope', 'all_task_rows_owner_scoped',
+            'task_created_at', (SELECT a.created_at FROM intelligence_task a WHERE a.owner_user_id = :'owner_id'::uuid AND a.id = t.task_id),
+            'task_completed_at', (SELECT a.completed_at FROM intelligence_task a WHERE a.owner_user_id = :'owner_id'::uuid AND a.id = t.task_id),
             'latest_at', t.latest_at,
             'task_status', (SELECT a.status FROM intelligence_task a
                 WHERE a.owner_user_id = :'owner_id'::uuid AND a.id = t.task_id),
@@ -102,7 +105,7 @@ WITH task_matches AS (
             ), '[]'::jsonb),
             'model_invocations', COALESCE((
                 SELECT jsonb_agg(jsonb_build_object(
-                    'id', i.id, 'created_at', i.created_at, 'finished_at', i.finished_at,
+                    'id', i.id, 'task_id', i.task_id, 'created_at', i.created_at, 'finished_at', i.finished_at,
                     'conversation_id', i.conversation_id, 'job_id', i.job_id,
                     'worker_id', i.worker_id, 'operation', i.operation,
                     'task_attempt', i.task_attempt, 'provider', i.provider,
@@ -110,8 +113,11 @@ WITH task_matches AS (
                     'status', i.status, 'usage', i.usage, 'latency_ms', i.latency_ms,
                     'http_status', i.http_status, 'error_code', i.error_code,
                     'estimated_cost_usd', i.estimated_cost_usd,
+                    'estimated_cost_usd_exact', i.estimated_cost_usd::text,
                     'estimate_status', i.estimate_status,
-                    'reconciled_cost_usd', i.reconciled_cost_usd
+                    'pricing', i.pricing,
+                    'reconciled_cost_usd', i.reconciled_cost_usd,
+                    'reconciled_cost_usd_exact', i.reconciled_cost_usd::text
                 ) ORDER BY i.created_at, i.id)
                 FROM model_invocation i
                 WHERE i.owner_user_id = :'owner_id'::uuid AND i.task_id = t.task_id

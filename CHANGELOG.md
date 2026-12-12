@@ -1,3 +1,8 @@
+# M17-R4-H.1 review candidate — Benchmarking foundation
+
+- Offline correctness gates execute selected production modules; distinguish sanitized recorded baselines, reconstructed evidence and synthetic fixtures.
+- Exact task ledger summary separates known subtotals, complete estimates and reconciled costs; extends owner-scoped exporter with timing, task and pricing metadata. No runtime, migration, dependency or authority changes.
+
 # M17-R4-G.1 review candidate — Requirement completeness and fact independence
 
 - Remove silent twelve-requirement slices; bounded planner/runtime retention with explicit overflow diagnostics and original request preservation. Compact explicitly repeated USDC lending obligations by metric and protocol/network scope, report per-scope unresolved checks.

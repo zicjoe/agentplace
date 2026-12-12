@@ -1,0 +1,12 @@
+import {spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const r=spawnSync(process.execPath,['--disable-warning=ExperimentalWarning','--experimental-strip-types','benchmarks/run.mjs'],{encoding:'utf8'});
+assert.equal(r.status,0,r.stdout+r.stderr);
+const report=JSON.parse(r.stdout);
+assert.equal(report.correctnessGate,'passed');assert.equal(report.paidProviderRequests,0);
+assert.equal(report.policyVersion,'m17-r4h.1-v1');assert.ok(report.total>=8);
+const p=JSON.parse(readFileSync('package.json','utf8'));assert.ok(p.scripts.check.includes('pnpm verify:milestone-17-r4h1'));
+const sql=readFileSync('scripts/agentplace-production-diagnostics.sql','utf8');
+for(const term of ['all_task_rows_owner_scoped','task_completed_at','i.task_id','i.pricing','estimated_cost_usd_exact','reconciled_cost_usd_exact','BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'])assert.ok(sql.includes(term),term);
+console.log(`PASS: M17-R4-H.1 ${report.passed}/${report.total} offline correctness gates, recorded baselines and task-ledger export contract.`);

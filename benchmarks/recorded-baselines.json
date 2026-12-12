@@ -1,0 +1,300 @@
+{
+  "schemaVersion": 1,
+  "methodology": "Sanitized projections of four owner-supplied lead manifests, 2026-12-12. Not raw responses or complete ledger. Single samples per case; not controlled economic comparisons.",
+  "cases": {
+    "r4g-a": {
+      "origin": "recorded_production_manifest_projection",
+      "assessedAt": "2026-12-12T10:46:18.002Z",
+      "requirements": [
+        "Identify the latest available TVL for Aave V3 on Arbitrum, rather than Aave-wide or cross-chain TVL.",
+        "Provide the observation time and source for the reported value.",
+        "State clearly if an Aave V3\u2013specific Arbitrum figure cannot be verified."
+      ],
+      "subjects": [
+        {
+          "kind": "protocol",
+          "query": "Aave V3",
+          "network": "arbitrum"
+        }
+      ],
+      "metrics": {
+        "requirementRows": 3,
+        "scopedObligations": null,
+        "typedFacts": 0,
+        "reportMode": "model_analysis_with_audit",
+        "coverageCounts": {
+          "partial": 0,
+          "verified": 0,
+          "unverified": 3,
+          "conflicting": 0,
+          "unavailable": 0
+        },
+        "scopedCounts": null,
+        "leadWebSearchCalls": 1,
+        "leadWebSearchCountBasis": "provider_reported",
+        "leadPromptCharacters": 8481,
+        "evidenceCharacters": 2626,
+        "legacyEvidenceCharacters": 4865,
+        "structuredOperations": 1,
+        "outboundAttempts": 1,
+        "snapshotReuses": 0,
+        "knownSnapshotGroups": 1,
+        "specialistCompleted": 0,
+        "invocationEconomics": null,
+        "endToEndLatencyMs": null,
+        "answerQuality": null
+      },
+      "snapshot": null
+    },
+    "r4g-b": {
+      "origin": "recorded_production_manifest_projection",
+      "assessedAt": "2026-12-12T10:47:31.440Z",
+      "requirements": [
+        "Verify whether each of the four requested protocol/network markets exists and identify the precise supplied asset; distinguish native USDC from bridged USDC.e wherever relevant. Do not assume a market exists or conflate the assets.",
+        "For Aave on Arbitrum, investigate base USDC supply APY.",
+        "For Aave on Arbitrum, investigate additional reward incentives separately from base APY.",
+        "For Aave on Arbitrum, investigate available withdrawal liquidity.",
+        "For Aave on Arbitrum, investigate utilization.",
+        "For Aave on Arbitrum, investigate withdrawal conditions.",
+        "For Aave on Arbitrum, assess material lending, asset, protocol, and network risks.",
+        "For Compound on Arbitrum, investigate base USDC supply APY.",
+        "For Compound on Arbitrum, investigate additional reward incentives separately from base APY.",
+        "For Compound on Arbitrum, investigate available withdrawal liquidity.",
+        "For Compound on Arbitrum, investigate utilization.",
+        "For Compound on Arbitrum, investigate withdrawal conditions."
+      ],
+      "subjects": [
+        {
+          "kind": "protocol",
+          "query": "Aave",
+          "network": "arbitrum"
+        },
+        {
+          "kind": "protocol",
+          "query": "Compound",
+          "network": "arbitrum"
+        },
+        {
+          "kind": "protocol",
+          "query": "Aave",
+          "network": "base"
+        },
+        {
+          "kind": "protocol",
+          "query": "Compound",
+          "network": "base"
+        },
+        {
+          "kind": "stablecoin",
+          "query": "USDC",
+          "network": "arbitrum"
+        },
+        {
+          "kind": "stablecoin",
+          "query": "USDC.e",
+          "network": "arbitrum"
+        },
+        {
+          "kind": "stablecoin",
+          "query": "USDC",
+          "network": "base"
+        }
+      ],
+      "metrics": {
+        "requirementRows": 12,
+        "scopedObligations": null,
+        "typedFacts": 0,
+        "reportMode": "model_analysis_with_audit",
+        "coverageCounts": {
+          "partial": 5,
+          "verified": 0,
+          "unverified": 6,
+          "conflicting": 0,
+          "unavailable": 1
+        },
+        "scopedCounts": null,
+        "leadWebSearchCalls": 4,
+        "leadWebSearchCountBasis": "provider_reported",
+        "leadPromptCharacters": 32697,
+        "evidenceCharacters": 15935,
+        "legacyEvidenceCharacters": 32728,
+        "structuredOperations": 12,
+        "outboundAttempts": 2,
+        "snapshotReuses": 10,
+        "knownSnapshotGroups": 2,
+        "specialistCompleted": 1,
+        "invocationEconomics": null,
+        "endToEndLatencyMs": null,
+        "answerQuality": null
+      },
+      "snapshot": null
+    },
+    "r4g1-a": {
+      "origin": "recorded_production_manifest_projection",
+      "assessedAt": "2026-12-12T12:54:11.815Z",
+      "requirements": [
+        "Report the latest available TVL for Aave V3 on Arbitrum, not Aave-wide or cross-chain TVL.",
+        "Give the observation time or date and identify the source of the figure.",
+        "If a current Arbitrum-specific Aave V3 figure cannot be verified, state that limitation rather than substituting another TVL figure."
+      ],
+      "subjects": [
+        {
+          "kind": "protocol",
+          "query": "Aave V3",
+          "network": "arbitrum"
+        }
+      ],
+      "metrics": {
+        "requirementRows": 3,
+        "scopedObligations": 0,
+        "typedFacts": 1,
+        "reportMode": "deterministic_exact_tvl",
+        "coverageCounts": {
+          "partial": 2,
+          "verified": 0,
+          "unverified": 1,
+          "conflicting": 0,
+          "unavailable": 0
+        },
+        "scopedCounts": {
+          "partial": 0,
+          "verified": 0,
+          "unverified": 0,
+          "conflicting": 0,
+          "unavailable": 0
+        },
+        "leadWebSearchCalls": 0,
+        "leadWebSearchCountBasis": "provider_reported",
+        "leadPromptCharacters": 8974,
+        "evidenceCharacters": 2624,
+        "legacyEvidenceCharacters": 4866,
+        "structuredOperations": 1,
+        "outboundAttempts": 1,
+        "snapshotReuses": 0,
+        "knownSnapshotGroups": 1,
+        "specialistCompleted": 0,
+        "invocationEconomics": null,
+        "endToEndLatencyMs": null,
+        "answerQuality": null
+      },
+      "snapshot": {
+        "subject": "Aave V3",
+        "network": "arbitrum",
+        "valueUsd": 346949057.3806814,
+        "sourceUrl": "https://defillama.com/protocol/aave-v3",
+        "retrievedAt": "2026-12-12T12:54:07.064Z",
+        "snapshotFingerprint": "474611f87d30f9188597766d9e82cbcca7675d6ddf85c9e8793a21122c0bd317",
+        "providerObservationTime": null,
+        "fetchedAt": "2026-12-12T12:54:07.163Z"
+      }
+    },
+    "r4g1-b": {
+      "origin": "recorded_production_manifest_projection",
+      "assessedAt": "2026-12-12T12:55:49.945Z",
+      "requirements": [
+        "Verify market existence and precise supplied asset; distinguish native USDC from bridged USDC.e where relevant. Do not assume a market exists.",
+        "Investigate base USDC supply APY, source and measurement time, separately from reward incentives.",
+        "Investigate additional reward incentives separately from base APY; establish eligibility and rate where available.",
+        "Investigate available withdrawal liquidity using market-level evidence; do not substitute protocol TVL.",
+        "Investigate utilization of the specific lending market.",
+        "Investigate withdrawal conditions and constraints for the specific market.",
+        "Assess material lending, asset, protocol, and network risks.",
+        "Identify actual contributions of both selected Workers; reuse shared evidence without unnecessary duplication, cite verifiable evidence, and disclose unresolved information.",
+        "Respect explicit Worker selection and the original read-only transaction restriction.",
+        "Verify whether each requested Aave/Arbitrum, Aave/Base, Compound/Arbitrum, and Compound/Base USDC supply market exists; identify the precise asset and market before comparing figures.",
+        "For each verified market, report base supply APY separately from any additional reward incentives, including the observation time and source for each figure.",
+        "For each verified market, investigate available withdrawal liquidity; do not substitute protocol-wide or chain-wide TVL for market-level liquidity.",
+        "For each verified market, investigate utilization and state the metric's market-level definition and observation time.",
+        "For each verified market, explain withdrawal conditions, including relevant liquidity or protocol constraints.",
+        "For each verified market, assess material lending, smart-contract, asset, and liquidity risks, distinguishing verified conditions from uncertainty.",
+        "Distinguish native USDC from bridged USDC.e wherever relevant, including whether cited observations refer to the same asset and market.",
+        "Cite verifiable evidence, reconcile material source discrepancies where possible, and explicitly disclose requested figures or conditions that cannot be verified.",
+        "Identify Crypto Researcher's evidence-verification and synthesis contribution and DeFi Manager's lending-expertise contribution; share evidence to avoid unnecessary duplication.",
+        "Do not execute transactions."
+      ],
+      "subjects": [
+        {
+          "kind": "protocol",
+          "query": "Aave",
+          "network": "arbitrum"
+        },
+        {
+          "kind": "protocol",
+          "query": "Aave",
+          "network": "base"
+        },
+        {
+          "kind": "protocol",
+          "query": "Compound",
+          "network": "arbitrum"
+        },
+        {
+          "kind": "protocol",
+          "query": "Compound",
+          "network": "base"
+        },
+        {
+          "kind": "stablecoin",
+          "query": "USDC",
+          "network": "arbitrum"
+        },
+        {
+          "kind": "stablecoin",
+          "query": "USDC",
+          "network": "base"
+        },
+        {
+          "kind": "stablecoin",
+          "query": "USDC.e",
+          "network": "arbitrum"
+        }
+      ],
+      "metrics": {
+        "requirementRows": 19,
+        "scopedObligations": 28,
+        "typedFacts": 0,
+        "reportMode": "model_analysis_with_audit",
+        "coverageCounts": {
+          "partial": 6,
+          "verified": 0,
+          "unverified": 11,
+          "conflicting": 0,
+          "unavailable": 2
+        },
+        "scopedCounts": {
+          "partial": 12,
+          "verified": 0,
+          "unverified": 12,
+          "conflicting": 0,
+          "unavailable": 4
+        },
+        "leadWebSearchCalls": 3,
+        "leadWebSearchCountBasis": "provider_reported",
+        "leadPromptCharacters": 37768,
+        "evidenceCharacters": 15935,
+        "legacyEvidenceCharacters": 32728,
+        "structuredOperations": 12,
+        "outboundAttempts": 2,
+        "snapshotReuses": 10,
+        "knownSnapshotGroups": 2,
+        "specialistCompleted": 1,
+        "invocationEconomics": null,
+        "endToEndLatencyMs": null,
+        "answerQuality": null
+      },
+      "snapshot": null,
+      "plannerRequirements": [
+        "Verify whether each requested Aave/Arbitrum, Aave/Base, Compound/Arbitrum, and Compound/Base USDC supply market exists; identify the precise asset and market before comparing figures.",
+        "For each verified market, report base supply APY separately from any additional reward incentives, including the observation time and source for each figure.",
+        "For each verified market, investigate available withdrawal liquidity; do not substitute protocol-wide or chain-wide TVL for market-level liquidity.",
+        "For each verified market, investigate utilization and state the metric's market-level definition and observation time.",
+        "For each verified market, explain withdrawal conditions, including relevant liquidity or protocol constraints.",
+        "For each verified market, assess material lending, smart-contract, asset, and liquidity risks, distinguishing verified conditions from uncertainty.",
+        "Distinguish native USDC from bridged USDC.e wherever relevant, including whether cited observations refer to the same asset and market.",
+        "Cite verifiable evidence, reconcile material source discrepancies where possible, and explicitly disclose requested figures or conditions that cannot be verified.",
+        "Identify Crypto Researcher's evidence-verification and synthesis contribution and DeFi Manager's lending-expertise contribution; share evidence to avoid unnecessary duplication.",
+        "Do not execute transactions."
+      ]
+    }
+  }
+}
