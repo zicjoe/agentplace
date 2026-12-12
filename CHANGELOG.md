@@ -1,3 +1,9 @@
+# M17-R4-H.5 review candidate — Economic and quality evaluation
+
+- Record accepted H.4.2 deterministic production audit and actual owner-query Manager ledger; retain eight historical manifest cases with exact-task hash bindings.
+- Add offline economics evaluator, owner-scoped existing-task export template, criterion-level displayed-answer review, canonical obligation audit evaluation and regression tests. No production runtime, dependency, migration, environment, authority or paid operation changes.
+- Distinguish observed snapshots, known cost subtotals, complete configured estimates, reconciled invoices, and missing data. No monetary savings or quality equivalence asserted without supporting evidence.
+
 # M17-R4-H.4.2 review candidate — Deterministic intent and canonical execution planning
 
 - Recognize a bounded complete standalone versioned protocol TVL request before the existing Manager model invocation; persist a code-generated typed obligation contract and one structured capability plan before Router execution. Retain bounded original Manager proposal for audit; preserve general planning for unsupported or bound requests.

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "methodology": "Sanitized projections of seven owner-supplied lead manifests, 2026-12-12, plus recorded H.3 specialist metrics. Not raw responses or complete ledger. Single samples per case; not controlled economic comparisons.",
+  "methodology": "Nine sanitized owner-supplied production observations from 2026-12-12. Task SHA-256 binds exact IDs without embedding raw identifiers. Manifests are not raw provider responses or complete task ledgers. H.4.2 includes one owner-supplied exact-task invocation row projection. Single samples; observational, not controlled economic comparisons.",
   "cases": {
     "r4g-a": {
       "origin": "recorded_production_manifest_projection",
@@ -42,9 +42,13 @@
         "specialistCompleted": 0,
         "invocationEconomics": null,
         "endToEndLatencyMs": null,
-        "answerQuality": null
+        "answerQuality": null,
+        "leadResearchModelInvoked": true,
+        "operationsWithKnownOutboundAttempts": 1
       },
-      "snapshot": null
+      "snapshot": null,
+      "sourceRecord": "Owner-supplied manifest: Pasted text(20261212-105951).txt",
+      "taskIdSha256": "17880d1ecb0e24df41bedf4619f2fb15540943139e44788189bd05e4b7ed2622"
     },
     "r4g-b": {
       "origin": "recorded_production_manifest_projection",
@@ -125,9 +129,13 @@
         "specialistCompleted": 1,
         "invocationEconomics": null,
         "endToEndLatencyMs": null,
-        "answerQuality": null
+        "answerQuality": null,
+        "leadResearchModelInvoked": true,
+        "operationsWithKnownOutboundAttempts": 12
       },
-      "snapshot": null
+      "snapshot": null,
+      "sourceRecord": "Owner-supplied manifest: Pasted text(20261212-105245).txt",
+      "taskIdSha256": "c9e342fd53e5a1caeafa65150569b66642e93f936c04a7e27fc460f45d6a006a"
     },
     "r4g1-a": {
       "origin": "recorded_production_manifest_projection",
@@ -156,13 +164,7 @@
           "conflicting": 0,
           "unavailable": 0
         },
-        "scopedCounts": {
-          "partial": 0,
-          "verified": 0,
-          "unverified": 0,
-          "conflicting": 0,
-          "unavailable": 0
-        },
+        "scopedCounts": null,
         "leadWebSearchCalls": 0,
         "leadWebSearchCountBasis": "provider_reported",
         "leadPromptCharacters": 8974,
@@ -175,7 +177,9 @@
         "specialistCompleted": 0,
         "invocationEconomics": null,
         "endToEndLatencyMs": null,
-        "answerQuality": null
+        "answerQuality": null,
+        "leadResearchModelInvoked": true,
+        "operationsWithKnownOutboundAttempts": 1
       },
       "snapshot": {
         "subject": "Aave V3",
@@ -186,7 +190,9 @@
         "snapshotFingerprint": "474611f87d30f9188597766d9e82cbcca7675d6ddf85c9e8793a21122c0bd317",
         "providerObservationTime": null,
         "fetchedAt": "2026-12-12T12:54:07.163Z"
-      }
+      },
+      "sourceRecord": "Owner-supplied manifest: Pasted text (2)(2).txt",
+      "taskIdSha256": "10ab0486cd47d4b2e7a845e62d8e264a6bb798b7cea3bdd82e018e04e1bb6686"
     },
     "r4g1-b": {
       "origin": "recorded_production_manifest_projection",
@@ -280,7 +286,9 @@
         "specialistCompleted": 1,
         "invocationEconomics": null,
         "endToEndLatencyMs": null,
-        "answerQuality": null
+        "answerQuality": null,
+        "leadResearchModelInvoked": true,
+        "operationsWithKnownOutboundAttempts": 12
       },
       "snapshot": null,
       "plannerRequirements": [
@@ -294,7 +302,9 @@
         "Cite verifiable evidence, reconcile material source discrepancies where possible, and explicitly disclose requested figures or conditions that cannot be verified.",
         "Identify Crypto Researcher's evidence-verification and synthesis contribution and DeFi Manager's lending-expertise contribution; share evidence to avoid unnecessary duplication.",
         "Do not execute transactions."
-      ]
+      ],
+      "sourceRecord": "Owner-supplied manifest: Pasted text(20261212-130106).txt",
+      "taskIdSha256": "9d437088a76d03a94d07f6649340b21c74cb7ed31fb7276affda115cf33d1be8"
     },
     "r4h2-b": {
       "origin": "recorded_production_manifest_projection",
@@ -389,7 +399,8 @@
         "specialistCompleted": 1,
         "invocationEconomics": null,
         "endToEndLatencyMs": null,
-        "answerQuality": null
+        "answerQuality": null,
+        "leadResearchModelInvoked": true
       },
       "snapshot": null,
       "requirementContextOptimization": {
@@ -402,7 +413,9 @@
         "originalRequestPreserved": true,
         "leadCoverageInstructionCharacters": 1447,
         "leadRequirementComponentCharacters": 4261
-      }
+      },
+      "sourceRecord": "Owner-supplied manifest: Pasted text(20261212-135539).txt",
+      "taskIdSha256": "4a53efe38ddf55645ad6d267b042b4c24e0af9154b30460e007e636944293eba"
     },
     "r4h3-b": {
       "origin": "recorded_production_manifest_projection_and_specialist_manifest",
@@ -487,9 +500,14 @@
         "specialistCompleted": 1,
         "invocationEconomics": null,
         "endToEndLatencyMs": null,
-        "answerQuality": null
+        "answerQuality": null,
+        "reportMode": "model_analysis_with_audit",
+        "scopedCounts": null,
+        "leadResearchModelInvoked": true
       },
-      "snapshot": null
+      "snapshot": null,
+      "sourceRecord": "Owner-supplied manifest: Pasted text(20261212-162521).txt",
+      "taskIdSha256": "4411cd23ecbfe8055e743ff1478284e3b5ad6ae83d14bbc2a304ad20f7b99034"
     },
     "r4h4-a": {
       "origin": "recorded_production_manifest_projection",
@@ -540,7 +558,9 @@
           "requirements_outside_tvl_policy"
         ],
         "leadResearchModelInvoked": true,
-        "avoidedLeadModelInvocations": 0
+        "avoidedLeadModelInvocations": 0,
+        "scopedCounts": null,
+        "operationsWithKnownOutboundAttempts": 1
       },
       "snapshot": {
         "valueUsd": 349153679.9095195,
@@ -549,7 +569,9 @@
         "sourceUrl": "https://defillama.com/protocol/aave-v3",
         "snapshotFingerprint": "2c43278eda1cff5bd2535c864170c65c31ed457da281fba40b09c25e2d62967a",
         "providerObservationTime": null
-      }
+      },
+      "sourceRecord": "Owner-supplied manifest: Pasted text(20261212-180932).txt",
+      "taskIdSha256": "c4629240456bb31b089ff768c7bda6c70fd6bc1accc9418dd66945eff4418d75"
     },
     "r4h41-a": {
       "origin": "recorded_production_manifest_projection",
@@ -597,7 +619,17 @@
         "invocationEconomics": null,
         "endToEndLatencyMs": null,
         "taskDurationSecondsApproximate": 18,
-        "answerQuality": "displayed amount, scope and retrieval time match recorded fact; other claims not independently verified"
+        "answerQuality": "displayed amount, scope and retrieval time match recorded fact; other claims not independently verified",
+        "reportMode": "model_analysis_with_audit",
+        "coverageCounts": {
+          "partial": 3,
+          "verified": 0,
+          "unverified": 1,
+          "conflicting": 0,
+          "unavailable": 0
+        },
+        "scopedCounts": null,
+        "operationsWithKnownOutboundAttempts": 2
       },
       "snapshot": {
         "valueUsd": 348029204.34195095,
@@ -606,6 +638,149 @@
         "sourceUrl": "https://defillama.com/protocol/aave-v3",
         "snapshotFingerprint": "a1462ea1e861eef809cf2b62982595627ed084fea072b8d03006f38a9e0d67d8",
         "providerObservationTime": null
+      },
+      "sourceRecord": "Owner-supplied manifest: Pasted text(20261212-183914).txt",
+      "taskIdSha256": "962d4b7afbbea0f6011392193bf9a5d7afbd007c090eec17520a8c3724b3f343"
+    },
+    "r4h42-a": {
+      "origin": "recorded_production_deterministic_task_projection",
+      "sourceRecord": "Owner Query D, Pasted markdown (3).md, and exact-task Query B invocation row, 2026-12-12",
+      "taskIdSha256": "3519ab10e899b72e3632f7bf8aed86acd3f169260beda9e393b19e9153ab4462",
+      "assessedAt": "2026-12-12T19:06:37.728Z",
+      "requirements": [
+        "Report the current TVL of Aave V3 on arbitrum, in USD, for this exact protocol version and network only.",
+        "Attribute the source and retrieval timestamp; disclose when the provider measurement time is unknown.",
+        "If the exact scoped figure cannot be verified, disclose the limitation; do not substitute broader TVL or execute transactions."
+      ],
+      "subjects": [
+        {
+          "kind": "protocol",
+          "query": "Aave V3",
+          "network": "arbitrum"
+        }
+      ],
+      "metrics": {
+        "requirementRows": 3,
+        "typedObligations": 7,
+        "scopedObligations": null,
+        "typedFacts": 1,
+        "coverageCounts": {
+          "partial": 2,
+          "verified": 0,
+          "unverified": 1,
+          "conflicting": 0,
+          "unavailable": 0
+        },
+        "scopedCounts": null,
+        "reportMode": "deterministic_exact_tvl",
+        "leadWebSearchCalls": 0,
+        "leadWebSearchCountBasis": "not_invoked",
+        "leadResearchModelInvoked": false,
+        "avoidedLeadModelInvocations": 1,
+        "leadPromptCharacters": null,
+        "evidenceCharacters": 2620,
+        "legacyEvidenceCharacters": 4863,
+        "structuredOperations": 1,
+        "operationsWithKnownOutboundAttempts": 1,
+        "outboundAttempts": 1,
+        "snapshotReuses": 0,
+        "knownSnapshotGroups": 1,
+        "specialistCompleted": 0,
+        "taskDurationSecondsApproximate": 5,
+        "endToEndLatencyMs": null,
+        "invocationEconomics": {
+          "basis": "owner_exact_task_query_rows",
+          "observedInvocationRows": 1,
+          "observedOperations": [
+            "manager-plan"
+          ],
+          "observedEstimateSubtotalUsd": "0.01422850",
+          "estimateStatus": "estimated",
+          "reconciledUsd": null,
+          "exportLedgerComplete": null,
+          "pricingVersion": "openai-standard-2026-12-10",
+          "pricing": {
+            "inputPerMillion": 2,
+            "cacheWrite30mPerMillion": 2.5,
+            "outputPerMillion": 10
+          },
+          "model": "gpt-6-sol",
+          "provider": "openai",
+          "usage": {
+            "inputTokens": 4040,
+            "outputTokens": 413,
+            "reasoningTokens": 103,
+            "cacheWriteTokens": 4037,
+            "cachedInputTokens": 0,
+            "cacheWrite12hTokens": 0,
+            "cacheWrite30mTokens": 4037,
+            "webSearchCalls": 0,
+            "webSearchCountBasis": "provider_reported"
+          },
+          "invocationLatencyMs": 4135,
+          "limitation": "Exact-task Query B returned one completed row; no same-task model_run linkage export provided. Not an independently reconciled invoice."
+        },
+        "answerQuality": null
+      },
+      "snapshot": {
+        "subject": "Aave V3",
+        "network": "arbitrum",
+        "valueUsd": 347995613.948543,
+        "sourceUrl": "https://defillama.com/protocol/aave-v3",
+        "retrievedAt": "2026-12-12T19:06:37.522Z",
+        "snapshotFingerprint": "3f51ee2fd9ccbeffc67d41d1ee098e73ff4e4d4c4e167386befb049335d6fe40",
+        "providerObservationTime": null
+      },
+      "canonicalAudit": {
+        "mode": "deterministic_exact_tvl",
+        "blockers": [],
+        "contextChecks": {
+          "unbound": true,
+          "autoModel": true,
+          "pinnedLead": true,
+          "jobIdentity": true,
+          "completePlan": true,
+          "firstAttempt": true,
+          "freshManager": true,
+          "automaticTeam": true,
+          "policyCurrent": true,
+          "readOnlyRoute": true,
+          "emptyPrivateContext": true,
+          "canonicalPlanMatches": true
+        },
+        "contractEligible": true,
+        "unsupportedRequirementIds": [],
+        "obligations": [
+          "amount_usd",
+          "exact_scope",
+          "no_broader_substitution",
+          "source_attribution",
+          "retrieval_time_or_unknown_measurement_time",
+          "conditional_disclosure",
+          "read_only"
+        ],
+        "authority": "read_only",
+        "factVerification": {
+          "reason": "exact_scoped_provider_snapshot",
+          "status": "verified_provider_snapshot",
+          "providerMeasurementTime": "unknown",
+          "deterministicAnswerRendered": true,
+          "independentOfReportEligibility": true,
+          "reportPolicyAllowsDeterministicRendering": true
+        },
+        "exactTvlCheck": {
+          "candidateCount": 1,
+          "distinctValues": 1,
+          "freshCandidateCount": 1,
+          "sameSnapshotConflict": false
+        },
+        "independentCorroboration": "not_established",
+        "leadExecutionMode": "no_model_invoked",
+        "durableResultRecorded": true,
+        "taskStatus": "completed",
+        "attempts": 1,
+        "reportContentHash": "af053589c78df089937603551542ab45dfbcc048879ddfc7e4623e6add912020",
+        "originAndJobMessageIdsRecorded": true
       }
     }
   }

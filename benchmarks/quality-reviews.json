@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "methodology": "Manual review of supplied displayed answer against its own recorded provider snapshot. This is not an automated semantic verifier, a provider audit, or a full UI test. Missing answer means not reviewed.",
+  "reviews": {
+    "r4h41-a": {
+      "basis": "Owner pasted the displayed answer in conversation; manifest assessed at 2026-12-12T18:33:49.871Z.",
+      "reviewer": "assistant_manual_recorded_answer_review",
+      "checks": {
+        "amountAgreement": {"state": "supported", "basis": "Displayed $348.03 million is the recorded USD value rounded to two decimal places in millions."},
+        "exactScope": {"state": "supported", "basis": "Displayed Aave V3 on Arbitrum; explicitly excludes Aave-wide and cross-chain figures."},
+        "sourceAttribution": {"state": "supported", "basis": "Displayed DeFiLlama and the recorded protocol URL."},
+        "retrievalTimestamp": {"state": "supported", "basis": "Displayed 18:33:39 UTC on December 12, 2026, consistent at whole-second precision."},
+        "measurementTimeDisclosure": {"state": "supported", "basis": "Explicitly distinguished retrieval from unknown provider measurement time."},
+        "materialExtraClaims": {"state": "not_established", "basis": "Provider TVL methodology and other explanatory claims were not independently verified by the supplied manifest."},
+        "requirementCompleteness": {"state": "not_established", "basis": "Core requested metric answered; no general semantic or all-claim verification."},
+        "presentationAndDelivery": {"state": "not_established", "basis": "Answer text was supplied; copied table cells were blank, so actual browser presentation was not observed."}
+      }
+    }
+  }
+}

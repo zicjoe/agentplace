@@ -1,7 +1,7 @@
 // Offline aggregation of one exact task from the owner-scoped diagnostics export.
 // Known subtotals never imply the total; no legacy model_run costs are added.
 const statuses=['pending','completed','failed','incomplete'];
-const usageFields=['inputTokens','outputTokens','reasoningTokens','cachedInputTokens','uncachedInputTokens','cacheWriteTokens','webSearchCalls','webFetchCalls','toolUseTokens'];
+const usageFields=['inputTokens','outputTokens','reasoningTokens','cachedInputTokens','uncachedInputTokens','cacheWriteTokens','cacheWrite30mTokens','cacheWrite12hTokens','webSearchCalls','webFetchCalls','toolUseTokens'];
 const count=v=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:null;
 function money(v){if(typeof v!=='string'&&typeof v!=='number')return null;const s=String(v);if(!/^\d+(?:\.\d{1,8})?$/.test(s))return null;const [whole,frac='']=s.split('.');return BigInt(whole)*100000000n+BigInt(frac.padEnd(8,'0'));}
 function usd(v){return `${v/100000000n}.${String(v%100000000n).padStart(8,'0')}`;}

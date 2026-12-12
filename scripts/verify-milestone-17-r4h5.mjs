@@ -1,0 +1,10 @@
+import {spawnSync} from 'node:child_process';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {evaluateProduction} from '../benchmarks/evaluate-production.mjs';
+const r=spawnSync(process.execPath,['--disable-warning=ExperimentalWarning','--experimental-strip-types','benchmarks/run.mjs'],{encoding:'utf8'});
+assert.equal(r.status,0,r.stdout+r.stderr);const offline=JSON.parse(r.stdout);assert.equal(offline.correctnessGate,'passed');assert.equal(offline.paidProviderRequests,0);assert.ok(offline.total>=13);
+const report=evaluateProduction();assert.equal(report.caseCount,9);assert.equal(report.importedLedgerCount,0);assert.equal(report.completeComparisonLedgerCount,0);assert.equal(report.cases['r4h42-a'].execution.leadResearchModelInvoked,false);assert.equal(report.cases['r4h42-a'].economics.recorded.observedEstimateSubtotalUsd,'0.01422850');assert.ok(report.comparisons.every(c=>c.estimatedModelCostReductionPercent===null));
+const t=spawnSync(process.execPath,['--test','tests/m17-r4h5-evaluation.test.mjs','tests/m17-r4h1-benchmark.test.mjs'],{encoding:'utf8'});assert.equal(t.status,0,t.stdout+t.stderr);
+const sql=readFileSync('scripts/benchmark-economics.sql','utf8');assert.ok(sql.includes('REPEATABLE READ READ ONLY'));assert.ok(sql.includes('i.task_id=t.task_id AND i.owner_user_id=t.owner_user_id'));assert.ok(sql.includes('r.task_id=t.task_id AND r.owner_user_id=t.owner_user_id'));assert.ok(sql.includes('missingCaseKeys'));assert.ok(!sql.includes('context_manifest'));assert.ok(!sql.includes('input_hash'));
+console.log(`PASS: M17-R4-H.5 ${offline.passed}/${offline.total} offline correctness gates, nine recorded cases, exact-task economics and evidence-limited quality review.`);
