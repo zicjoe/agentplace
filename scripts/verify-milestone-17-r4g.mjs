@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs';
 const files={
-  'packages/intelligence/src/coverageVerification.ts':['m17-r4g-v1','typed_tvl_fact_rendered','same_snapshot_value_conflict','market_liquidity_not_established','perpetuals_domain_not_verified','independentCorroboration','replayed_report_not_reverified','arithmetic_verified','modelReportVerification','providerObservationTime:null'],
+  'packages/intelligence/src/coverageVerification.ts':['m17-r4g.1-v1','typed_tvl_fact_rendered','same_snapshot_value_conflict','market_liquidity_not_established','perpetuals_domain_not_verified','independentCorroboration','replayed_report_not_reverified','arithmetic_verified','modelReportVerification','providerObservationTime:null'],
   'packages/intelligence/src/researchPlan.ts':['explicitRequirementNetworks','m17-r4g-v1','baseScope','perps'],
   'packages/intelligence/src/index.ts':['verifyResearchCoverage','renderVerifiedResearch'],
   'apps/worker/src/index.ts':['verifyResearchCoverage({taskId:task.id,jobId','renderVerifiedResearch(coveredAnswer,requirements,coverageVerification)','researchCoverageVerification','reportContentHash','RESEARCH_COVERAGE_MANIFEST_NOT_SAVED','t.attempts=$7 AND t.lease_until>now()'],

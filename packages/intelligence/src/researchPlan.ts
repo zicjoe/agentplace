@@ -92,7 +92,7 @@ export function buildResearchExecutionPlan(subjects: readonly IntelligenceSubjec
 
 // Association is deliberately lexical and advisory. An observed provider row
 // (even verified) never proves that a natural-language requirement is satisfied.
-export function researchPlanDiagnostics(plan: ResearchExecutionPlan, requirements: readonly { id: string; text: string }[], evidence: readonly IntelligenceEvidence[], nonLiveCapabilities: readonly string[]) {
+export function researchPlanDiagnostics(plan: ResearchExecutionPlan, requirements: readonly ResearchRequirementInput[], evidence: readonly IntelligenceEvidence[], nonLiveCapabilities: readonly string[]) {
   const steps = plan.steps.map(step => {
     const rows = evidence.filter(row => row.capabilityId === step.capabilityId && row.subjectKind === step.subject.kind && row.subjectQuery === step.subject.query && (!step.subject.network || row.network === step.subject.network) && (!step.subject.address || row.address === step.subject.address) && step.candidates.some(c => c.implementationId === row.implementationId && c.provider === row.provider));
     const observationStatus = rows.some(row => row.status === 'verified') ? 'verified_record_present' : rows.some(row => row.status === 'partial') ? 'partial_record_present' : rows.length ? 'unavailable_or_error_records' : 'no_matching_record';
@@ -116,7 +116,7 @@ export function researchPlanGapNote(plan: ResearchExecutionPlan): string {
 
 export const CAPABILITY_FIRST_POLICY = 'm17-r4e-v1';
 export const REQUIREMENT_ASSOCIATION_POLICY = 'm17-r4g-v1';
-export type ResearchRequirementInput = {id:string;text:string};
+export type ResearchRequirementInput = {id:string;text:string;appliesTo?:readonly {kind:'protocol';query:string;network:string}[]};
 
 const families: readonly {key:string;pattern:RegExp;capabilities:readonly string[]}[] = [
   {key:'perps',pattern:/\b(?:perps|perpetuals?|perpetual[- ]futures|perpetual[- ]swaps)\b/i,capabilities:['perps.market.resolve','perps.market.read','perps.funding.read','perps.openinterest.read','perps.liquidity.read','perps.fees.read','perps.margin.calculate','perps.liquidation.calculate','perps.pnl.calculate','perps.risk.assess']},
@@ -158,9 +158,12 @@ export function requirementAssociation(requirement:ResearchRequirementInput,step
     ?detected.filter(f=>f.key==='perps'):detected;
   const capabilities=[...new Set(matched.flatMap(f=>f.capabilities))];
   const namedNetworks=explicitRequirementNetworks(positive,steps);
-  const candidateSteps=steps.filter(s=>capabilities.includes(s.capabilityId)&&(!namedProtocols.length||s.subject.kind!=='protocol'||namedProtocols.includes(s.subject.query))&&(!namedNetworks.length||!!s.subject.network&&namedNetworks.includes(s.subject.network)));
+  const inScope=(s:ResearchPlanStep)=>requirement.appliesTo?.length
+    ?requirement.appliesTo.some(scope=>scope.kind===s.subject.kind&&normalized(scope.query)===normalized(s.subject.query)&&scope.network===s.subject.network)
+    :(!namedProtocols.length||s.subject.kind!=='protocol'||namedProtocols.includes(s.subject.query))&&(!namedNetworks.length||!!s.subject.network&&namedNetworks.includes(s.subject.network));
+  const candidateSteps=steps.filter(s=>capabilities.includes(s.capabilityId)&&inScope(s));
   // Unknown vocabulary remains advisory; never treat an unmatched requirement as satisfied.
-  const fallback=matched.length?[]:steps.filter(s=>mentions(positive,s.subject.query));
+  const fallback=matched.length?[]:steps.filter(s=>inScope(s)&&mentions(positive,s.subject.query));
   const candidates=matched.length?candidateSteps:fallback;
   return {id:requirement.id,families:matched.map(f=>f.key),candidateCapabilityIds:capabilities,candidateStepIds:candidates.map(s=>s.id),coverage:'not_assessed_by_planner' as const};
 }
@@ -216,7 +219,15 @@ export function assessCapabilityFirst(args:{request:string;requirements:readonly
   const requestMatch=/^what is (?:the )?(?:current |latest )?(?:tvl|total value locked) (?:of|for) ([a-z0-9][a-z0-9 -]{1,60}) on (arbitrum|base|ethereum|bnb|solana)\??$/i.exec(args.request.trim());
   const now=args.now??Date.now();
   const subject=requestMatch?.[1]?.trim().toLowerCase();const network=requestMatch?.[2]?.toLowerCase();
-  const requirementSafe=args.requirements.length>0&&args.requirements.every(r=>/\b(?:tvl|total value locked|source|citation|observation time|timestamp|read.only|do not execute)\b/i.test(r.text)&&! /\b(?:yield|apy|liquidity|risk|compare|borrow|withdraw|trend|history|historical|change|forecast|transaction cost|fees|multiple sources|independent|cross.check)\b/i.test(r.text));
+  // The Manager may generate a conditional disclosure rather than repeat the
+  // metric name. Accept that exact auxiliary obligation, not arbitrary prose.
+  const conditionalDisclosure=(text:string)=>{
+    if(!requestMatch)return false;
+    const expected=`State clearly if an ${requestMatch[1]}-specific ${requestMatch[2]} figure cannot be verified.`;
+    const normalize=(value:string)=>value.trim().toLowerCase().replace(/[–—]/g,'-').replace(/\s+/g,' ').replace(/\.$/,'');
+    return normalize(text)===normalize(expected);
+  };
+  const requirementSafe=args.requirements.length>0&&args.requirements.every(r=>!r.appliesTo?.length&&(/\b(?:tvl|total value locked|source|citation|observation time|timestamp|read.only|do not execute)\b/i.test(r.text)||conditionalDisclosure(r.text))&&! /\b(?:yield|apy|liquidity|risk|compare|borrow|withdraw|trend|history|historical|change|forecast|transaction cost|fees|multiple sources|independent|cross.check)\b/i.test(r.text));
   const scoped=args.evidence.filter(e=>{
     const metric=record(e.data.scopedProtocolTvl);
     return !!subject&&e.status==='verified'&&e.provider==='defillama'&&e.capabilityId==='protocol.tvl.read'&&e.subjectQuery.toLowerCase()===subject&&e.network===network&&metric.network===network&&metric.match==='exact'&&finite(metric.tvlUsd)&&metric.tvlUsd>=0&&!!e.sourceUrl&&args.includedIds.includes(e.id)&&now-Date.parse(e.observedAt)>=0&&now-Date.parse(e.observedAt)<=120000;

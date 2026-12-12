@@ -1,7 +1,7 @@
 import type { IntelligenceEvidence } from './index.js';
 import type { ResearchRequirementInput, researchPlanDiagnostics } from './researchPlan.js';
 
-export const COVERAGE_VERIFICATION_POLICY='m17-r4g-v1';
+export const COVERAGE_VERIFICATION_POLICY='m17-r4g.1-v1';
 export type CoverageState='verified'|'partial'|'unverified'|'conflicting'|'unavailable';
 type PlanDiagnostics=ReturnType<typeof researchPlanDiagnostics>;
 type Calculation={evidenceId:string;subject:string;network:string;pool:string;symbol:string;principalUsd:number;apyPercent:number;annualGrossUsd:number};
@@ -17,9 +17,10 @@ interface TvlFact {
   evidenceIds:string[]; sourceUrl:string; retrievedAt:string; providerObservationTime:null;
   snapshotFingerprint:string;
 }
+interface ScopeAudit {query:string;network:string;state:CoverageState;candidateEvidenceIds:string[];reason:string;}
 interface RequirementAudit {
   id:string; state:CoverageState; reason:string; basis:string;
-  candidateEvidenceIds:string[]; supportingEvidenceIds:string[];
+  candidateEvidenceIds:string[]; supportingEvidenceIds:string[]; scopeAssessments?:ScopeAudit[];
 }
 
 /** Only the known DeFiLlama chain TVL schema can establish a typed financial
@@ -64,9 +65,11 @@ export function verifyResearchCoverage(args:{taskId:string;jobId:string;request:
   const conflicting=exact.some(a=>exact.some(b=>a.snapshotFingerprint===b.snapshotFingerprint&&a.valueUsd!==b.valueUsd));
   const fresh=exact.filter(f=>args.now-Date.parse(f.retrievedAt)>=0&&args.now-Date.parse(f.retrievedAt)<=120000);
   const tvlRow=fresh.find(f=>f.evidenceIds.some(id=>included.has(id)&&scoped.some(e=>e.id===id&&e.capabilityId==='protocol.tvl.read')));
-  const eligible=!!tvlRow&&args.allowExactTvl&&!args.replayedSynthesis&&!conflicting&&values.length===1&&args.plan.subjects.length===1&&distinct(exact.map(f=>f.snapshotFingerprint)).length===1;
+  // Fact validity is independent of the report/search policy. A valid recorded
+  // snapshot may coexist with unresolved obligations and additional web analysis.
+  const eligible=!!tvlRow&&!args.replayedSynthesis&&!conflicting&&values.length===1&&args.plan.subjects.length===1&&distinct(exact.map(f=>f.snapshotFingerprint)).length===1;
   const fact:TvlFact|null=eligible&&tvlRow?{...tvlRow,evidenceIds:distinct(exact.flatMap(f=>f.evidenceIds))}:null;
-  const deterministicAnswer=!!fact&&args.leadWebSearchCalls===0&&args.leadWebSearchCountBasis==='provider_reported'&&args.leadModelSourceCount===0;
+  const deterministicAnswer=!!fact&&args.allowExactTvl&&args.leadWebSearchCalls===0&&args.leadWebSearchCountBasis==='provider_reported'&&args.leadModelSourceCount===0;
   const audits:RequirementAudit[]=args.requirements.map(r=>{
     const a=args.plan.requirements.find(x=>x.id===r.id);
     const stepIds=new Set(a?.candidateStepIds??[]);
@@ -99,13 +102,38 @@ export function verifyResearchCoverage(args:{taskId:string;jobId:string;request:
     if(candidates.length&&candidates.every(e=>e.status==='unavailable'||e.status==='error'))return result('unavailable','candidate_observations_unavailable','Candidate structured retrievals were unavailable or failed; this does not prove absence of a market or a web finding.');
     return result('unverified','no_supported_deterministic_check','No applicable deterministic check establishes this requirement. Web or Worker analysis may address it, but is not independently verified here.');
   });
+  // A repeated template is not a single-market check. Record each explicit
+  // obligation separately, even if the Manager failed to plan that scope.
+  for(const audit of audits){
+    const requirement=args.requirements.find(r=>r.id===audit.id);
+    if(!requirement?.appliesTo?.length)continue;
+    const association=args.plan.requirements.find(r=>r.id===audit.id);
+    audit.scopeAssessments=requirement.appliesTo.map(scope=>{
+      const steps=args.plan.steps.filter(s=>association?.candidateStepIds.includes(s.id)&&s.subject.kind===scope.kind&&canonical(s.subject.query)===canonical(scope.query)&&s.subject.network===scope.network);
+      const ids=new Set(steps.flatMap(s=>s.evidenceIds));
+      const candidates=scoped.filter(e=>ids.has(e.id));
+      const result=(state:CoverageState,reason:string):ScopeAudit=>({query:scope.query,network:scope.network,state,reason,candidateEvidenceIds:distinct(candidates.map(e=>e.id))});
+      if(args.replayedSynthesis)return result('unverified','replayed_report_not_reverified');
+      if(!steps.length)return result('unverified','no_applicable_structured_step');
+      if(association?.families.includes('withdrawal'))return result('unverified','market_liquidity_not_established');
+      if((association?.families.includes('market')||association?.families.includes('yield'))&&candidates.some(e=>e.capabilityId==='protocol.yield.read'&&['partial','verified'].includes(e.status)))return result('partial','candidate_pool_only');
+      if(candidates.length&&candidates.every(e=>e.status==='unavailable'||e.status==='error'))return result('unavailable','candidate_observations_unavailable');
+      return result('unverified','no_supported_deterministic_check');
+    });
+    audit.state=audit.scopeAssessments.some(s=>s.state==='partial')?'partial':audit.scopeAssessments.every(s=>s.state==='unavailable')?'unavailable':'unverified';
+    audit.reason='scoped_template_not_fully_verified';
+    audit.basis='Each explicit scope is assessed separately; candidate records do not establish precise market-level facts.';
+    audit.supportingEvidenceIds=[];
+  }
+  const scopedObligationCounts:Record<CoverageState,number>={verified:0,partial:0,unverified:0,conflicting:0,unavailable:0};
+  for(const audit of audits)for(const scope of audit.scopeAssessments??[])scopedObligationCounts[scope.state]++;
   const snapshotGroups=new Map<string,string[]>();
   for(const e of rows){const fp=fingerprint(e);if(!fp)continue;const key=`${e.provider}:${fp}`;snapshotGroups.set(key,[...(snapshotGroups.get(key)??[]),e.id]);}
   const counts:Record<CoverageState,number>={verified:0,partial:0,unverified:0,conflicting:0,unavailable:0};
   for(const audit of audits)counts[audit.state]++;
   return {policyVersion:COVERAGE_VERIFICATION_POLICY,assessmentScope:'structured_evidence_only',assessedAt:new Date(args.now).toISOString(),
     reportMode:deterministicAnswer?'deterministic_exact_tvl':'model_analysis_with_audit',replayedSynthesis:args.replayedSynthesis,modelReportVerification:'not_performed',leadWebSearchCalls:args.leadWebSearchCalls,leadWebSearchCountBasis:args.leadWebSearchCountBasis,
-    requirements:audits,counts,facts:fact?[fact]:[],exactTvlCheck:{candidateCount:exact.length,freshCandidateCount:fresh.length,distinctValues:values.length,sameSnapshotConflict:conflicting},
+    requirements:audits,counts,scopedObligationCounts,facts:fact?[fact]:[],factVerification:{status:fact?'verified_provider_snapshot':'not_established',reason:fact?'exact_scoped_provider_snapshot':args.replayedSynthesis?'replayed_report_not_reverified':!match?'unsupported_request_shape':conflicting?'same_snapshot_value_conflict':values.length>1?'different_snapshot_values':!exact.length?'no_exact_typed_observation':!fresh.length?'retrieval_stale_or_future':!tvlRow?'required_tvl_row_not_included':args.plan.subjects.length!==1?'subject_count_not_one':'multiple_snapshot_groups',independentOfReportEligibility:true,reportPolicyAllowsDeterministicRendering:args.allowExactTvl,deterministicAnswerRendered:deterministicAnswer,providerMeasurementTime:fact?'unknown':'not_established'},exactTvlCheck:{candidateCount:exact.length,freshCandidateCount:fresh.length,distinctValues:values.length,sameSnapshotConflict:conflicting},
     sourceSummary:{records:rows.length,knownSnapshotGroups:snapshotGroups.size,recordsWithoutFingerprint:rows.filter(e=>!fingerprint(e)).length,sharedSnapshots:[...snapshotGroups].filter(([,ids])=>ids.length>1).map(([key,ids])=>({key,evidenceIds:ids})),leadSourceReferenceCount:args.leadSourceCount,independentCorroboration:'not_established'},
     calculations:args.replayedSynthesis?[]:args.calculations.map(c=>auditCalculation(c,rows,args.request)),
     specialistContributions:args.supportingWorkerIds.map(workerId=>{const step=args.specialistSteps.find(s=>s.workerId===workerId);return {workerId,executionStatus:step?.status??'not_recorded',lastErrorCode:step?.lastErrorCode??null,contentVerification:'not_performed'};})};
@@ -150,7 +178,7 @@ export function renderVerifiedResearch(answer:string,requirements:readonly Resea
   const observation=fact?`${fact.subject} on ${fact.network} had **$${fact.valueUsd.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})} USD in TVL** in the DeFiLlama dataset retrieved at ${fact.retrievedAt}. The figure is network-specific, not protocol-wide TVL or withdrawable liquidity. The provider's underlying measurement/update time is not supplied, so its exact market-data age is unknown.\n\nSource: ${fact.sourceUrl} (evidence: ${fact.evidenceIds[0]}).`:'';
   const body=deterministic?`## Bottom line\n\n${observation}`:[extracted.body, ...(fact?[`## Recorded structured observation\n\n${observation}`]:[]), '**Verification scope:** Worker-generated analysis is not independently verified. See the structured-evidence checks below.'].filter(Boolean).join('\n\n');
   const note=deterministic?'This numeric fact was rendered from the exact structured observation. The audit does not establish facts beyond it.':'The table below checks structured evidence only; web citations and free-text claims have not been independently verified. A completed research report is not a verified outcome.';
-  const table=['## Coverage','',note,'','| Requirement | Requested analysis | Deterministic status | Basis |','| --- | --- | --- | --- |',...audit.requirements.map(r=>`| ${cell(r.id)} | ${cell(requirements.find(x=>x.id===r.id)?.text??'')} | ${r.state} | ${cell(r.basis)}${!deterministic&&extracted.notes.get(r.id)?` Worker-reported basis (not checked): ${cell(extracted.notes.get(r.id)!)}`:''} |`)];
+  const table=['## Coverage','',note,'','| Requirement | Requested analysis | Deterministic status | Basis |','| --- | --- | --- | --- |',...audit.requirements.map(r=>`| ${cell(r.id)} | ${cell(requirements.find(x=>x.id===r.id)?.text??'')} | ${r.state} | ${cell(r.basis)}${r.scopeAssessments?.length?` Scope checks: ${cell(r.scopeAssessments.map(s=>`${s.query} on ${s.network}: ${s.state} (${s.reason})`).join('; '))}.`:''}${!deterministic&&extracted.notes.get(r.id)?` Worker-reported basis (not checked): ${cell(extracted.notes.get(r.id)!)}`:''} |`)];
   if(audit.sourceSummary.sharedSnapshots.length)table.push('','Shared provider snapshots are not independent corroboration.');
   if(audit.calculations.length)table.push('','Arithmetic checks apply only to the recorded hypothetical gross calculation inputs, not market validity, future returns or arbitrary figures in the analysis.');
   return `${body}\n\n${table.join('\n')}`.trim();

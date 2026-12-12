@@ -1,3 +1,9 @@
+# M17-R4-G.1 review candidate — Requirement completeness and fact independence
+
+- Remove silent twelve-requirement slices; bounded planner/runtime retention with explicit overflow diagnostics and original request preservation. Compact explicitly repeated USDC lending obligations by metric and protocol/network scope, report per-scope unresolved checks.
+- Separate typed provider snapshot validity from narrow answer eligibility; retain supported exact TVL facts alongside web analysis, including the recorded R4-G disclosure wording regression. No new authority or paid verification operation.
+- Extend owner-scoped exporter and regression fixtures; no migration, environment or dependency changes. Full local and production acceptance remain pending.
+
 # M17-R4-G review candidate — Deterministic coverage verification
 
 - Conservative task-scoped structured requirement audit, narrow deterministic TVL rendering, arithmetic checks, source dependence and specialist execution attribution.
