@@ -1,3 +1,9 @@
+# M17-R4-H.4.2 review candidate — Deterministic intent and canonical execution planning
+
+- Recognize a bounded complete standalone versioned protocol TVL request before the existing Manager model invocation; persist a code-generated typed obligation contract and one structured capability plan before Router execution. Retain bounded original Manager proposal for audit; preserve general planning for unsupported or bound requests.
+- Prevent unnecessary metrics retrieval for the supported intent without ignoring unexpected collected records or weakening evidence, authority, installation or atomic publication checks. Expose granular context checks. Preserve Router-required research web capabilities for fallback.
+- Replay all four recorded Manager proposal variants with reconstructed evidence; no new migration, dependency, environment or paid operation. Full dependency-backed build and live atomic publication remain pending.
+
 # M17-R4-H.4.1 review candidate — Structured deterministic TVL requirement contracts
 
 - Compile bounded complete requirement clauses to shared typed TVL obligations for both eligibility layers; preserve every original row and reject unknown extra instructions. Distinguish failed requirement eligibility from actual observation cardinality.

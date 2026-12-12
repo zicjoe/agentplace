@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { commitDeterministicResearch } from './deterministicResearchCommit.js';
 import { compactEducationPrompt, isCompactEducationAnswer, compactEducationDecision } from './managerEducation.js';
 import { buildCollaborationPlan, checkCollaborationDependencies, assignSpecialistRequirements, type SpecialistAssignment } from './collaborationPlan.js';
@@ -60,7 +61,7 @@ import {
 import { createTraceId, defineService, parseEnvironmentContract, type TraceId } from '@agent-place/shared';
 import { createServiceLogger } from '@agent-place/observability';
 import { getUserWorker, getWorkerCatalogVersions, getJobPinnedWorkerExpertise, creatorGuidancePrompt, expertiseRuntimeManifest, getJobPinnedWorkerKnowledge, creatorKnowledgePrompt, knowledgeManifest, listWorkerCatalog } from '@agent-place/workers';
-import { buildResearchExecutionPlan, researchPlanDiagnostics, researchPlanGapNote, evidencePriorities, assessCapabilityFirst, collectRoutedIntelligenceWithFallback, intelligenceEvidencePromptPacket, reconcileResearchRuntimeClaims, verifyResearchCoverage, renderVerifiedResearch, deterministicTvlFastPath, DETERMINISTIC_FAST_PATH_POLICY, projectSpecialistEvidence, SPECIALIST_PROJECTION_POLICY, type SpecialistProjectionDiagnostics, type IntelligenceEvidence, type EvidencePacketDiagnostics, type IntelligenceSubject } from '@agent-place/intelligence';
+import { canonicalTvlPlan, matchesCanonicalTvlRequirements, type CanonicalTvlIntent, buildResearchExecutionPlan, researchPlanDiagnostics, researchPlanGapNote, evidencePriorities, assessCapabilityFirst, collectRoutedIntelligenceWithFallback, intelligenceEvidencePromptPacket, reconcileResearchRuntimeClaims, verifyResearchCoverage, renderVerifiedResearch, deterministicTvlFastPath, DETERMINISTIC_FAST_PATH_POLICY, projectSpecialistEvidence, SPECIALIST_PROJECTION_POLICY, type SpecialistProjectionDiagnostics, type IntelligenceEvidence, type EvidencePacketDiagnostics, type IntelligenceSubject } from '@agent-place/intelligence';
 import { managerCapabilityContext } from './capabilityShortlist.js';
 import {
   appendCoverageFallback,
@@ -166,6 +167,8 @@ type Decision = {
   requirementContextPolicy?: string;
   specialistProjectionPolicy?: string;
   deterministicFastPathPolicy?: string;
+  canonicalTvlIntent?: CanonicalTvlIntent;
+  canonicalTvlPlanning?: {mode:'canonical'|'general';blockers:string[];managerProposal?:Record<string,unknown>};
   directAnswer: string;
   clarifyingQuestion: string;
   stages: string[];
@@ -423,6 +426,7 @@ async function decide(task: IntelligenceTask, context: IntelligenceContextValue,
   const [catalog, capabilities] = await Promise.all([listWorkerCatalog(), listCanonicalCapabilities()]);
   const available = capabilities.filter((capability) => capability.lifecycleStatus !== 'planned').map((capability) => capability.id);
   const knownCapabilityIds = new Set(capabilities.map((capability) => capability.id));
+  const canonical=canonicalTvlPlan(taskText(task,context),{fresh:routing.fresh&&context.userMessages.length===1,firstAttempt:task.attempts===1,autoProvider:task.providerPreference==='auto',boundReasons,availableCapabilityIds:available,researcherAvailable:catalog.some(worker=>worker.id==='w-researcher')});
   const catalogContext = managerCapabilityContext(user,capabilities,{fresh:routing.fresh,bound:routing.hasBoundContext,priorInstruction:routing.priorInstruction});
   const capabilityCatalog = catalogContext.text;
   const system = `You are AgentPlace Manager, the orchestration intelligence for a crypto Worker operating system. Convert the user's request into a bounded structured proposal for the deterministic AgentPlace Router. Use a Job for requests needing current research, comparison, multiple steps, evidence, or specialist work. Use direct only for simple conversational guidance that does not require current external facts. Never claim wallet authority, signing, submission, settlement, live onchain facts, or capabilities that are not available. Router v1 remains read-only for research Jobs. M9 can prepare and execute only supported exact user-approved Connected Wallet financial actions before this planner runs; wallet signing stays in the user's browser wallet and transaction observation is deterministic. If an unsupported financial request reaches this planner, explain the exact limitation rather than claiming execution. Choose the smallest competent Worker team. For research Jobs, researchRequirements must enumerate every material dimension the user asked to have answered, including any dimension that may be unavailable. Do not collapse distinct requested checks into one vague item. intentDomain should be a short stable domain label such as research, token-intelligence, wallet-intelligence, portfolio, defi, stablecoins, perps, transactions, or create. requestedNetworks should contain only networks explicitly relevant to the request; otherwise use an empty array. Always use canonical network IDs exactly: ethereum, base, arbitrum, bnb, solana, or the explicit testnet IDs allowed by the schema. Never put display labels such as \"Arbitrum One (42161)\" into requestedNetworks. requiredCapabilities must include every known canonical capability ID materially required by the request even when its lifecycle is planned; this is planning metadata and does not make it available. optionalCapabilities are useful but non-essential capabilities. capabilityGraph must describe the proposed dependency order using only capability IDs from requiredCapabilities or optionalCapabilities. intelligenceSubjects must identify the concrete assets/addresses/protocols needed by routed intelligence capabilities. Use kind token for tokens, wallet for wallet addresses, protocol for DeFi protocols, and stablecoin for stablecoins. query should be a concise symbol/name/address. Include network/address when the user supplies them or they are unambiguous; otherwise leave those strings empty so the intelligence fabric can resolve safely. For explicit multi-network comparisons enumerate each requested protocol/network pair when the user clearly requests that comparison; do not assume that a market exists on a network or invent pool addresses. For comparisons, express repeated checks as compact metric requirements applying to every explicitly requested protocol/network pair. Prefer "For each requested market, report base supply APY" over one item per market. Keep distinct metrics, source/identity conditions, constraints and attribution separate. Never stop after the first few markets or omit the remaining user objectives. Distinguish protocol-wide from market-level facts. Do not invent contract addresses. The deterministic Router will validate Workers, capability lifecycle, environment, provider configuration, health, networks and read/write boundaries after your proposal. Never invent capability IDs outside the catalog.
@@ -451,11 +455,21 @@ A saved prior Job report, when provided, is historical evidence only, not curren
     schema: decisionSchema as unknown as Record<string, unknown>,
   });
   const normalizedRequirements=normalizePlannerRequirements(run.value.researchRequirements);
-  await recordCompletedRun(task, run, 'manager-plan', {...contextManifest(context, available), contextProfile:routing.contextProfile,requirementInputDiagnostics:normalizedRequirements.diagnostics,capabilityDiscovery:{profile:catalogContext.profile,detailedIds:catalogContext.detailedIds,discoveryIds:catalogContext.discoveryIds,characters:capabilityCatalog.length},systemCharacters:system.length,userCharacters:managerInput.length, managerRouting:{...routing,events:routingEvents}, ...(previousReport ? {linkedPreviousJobId:previousReport.jobId,previousReportTruncated:previousReport.truncated} : {})});
+  // Manager's proposal is informational. Preserve the bounded planning fields
+  // for audit, but do not pass them into canonical routing or fallback prompts.
+  const canonicalPlanning:NonNullable<Decision['canonicalTvlPlanning']>=canonical.plan?{
+    mode:'canonical',blockers:[],managerProposal:{responseMode:run.value.responseMode,
+      leadWorkerId:run.value.leadWorkerId,supportingWorkerIds:run.value.supportingWorkerIds.slice(0,12),
+      researchRequirements:normalizedRequirements.values,requirementInputDiagnostics:normalizedRequirements.diagnostics,
+      requiredCapabilities:run.value.requiredCapabilities.slice(0,24),optionalCapabilities:run.value.optionalCapabilities.slice(0,16),
+      intelligenceSubjects:run.value.intelligenceSubjects.slice(0,12),capabilityGraph:run.value.capabilityGraph.slice(0,24)},
+  }:{mode:'general',blockers:canonical.blockers};
+
+  await recordCompletedRun(task, run, 'manager-plan', {...contextManifest(context, available), contextProfile:routing.contextProfile,requirementInputDiagnostics:normalizedRequirements.diagnostics,canonicalTvlPlanning:canonicalPlanning,...(canonical.intent?{canonicalTvlIntent:canonical.intent}:{}),capabilityDiscovery:{profile:catalogContext.profile,detailedIds:catalogContext.detailedIds,discoveryIds:catalogContext.discoveryIds,characters:capabilityCatalog.length},systemCharacters:system.length,userCharacters:managerInput.length, managerRouting:{...routing,events:routingEvents}, ...(previousReport ? {linkedPreviousJobId:previousReport.jobId,previousReportTruncated:previousReport.truncated} : {})});
 
   const validIds = new Set(catalog.map((worker) => worker.id));
   const fallbackLead = validIds.has('w-researcher') ? 'w-researcher' : catalog[0]?.id ?? '';
-  const value = run.value;
+  const value:Decision = {...run.value};
   if (!validIds.has(value.leadWorkerId)) value.leadWorkerId = fallbackLead;
   if (resolvedObjects?.selectedWorkers.length) {
     // Explicit owner-selected Workers take priority over speculative model selection.
@@ -513,9 +527,17 @@ A saved prior Job report, when provided, is historical evidence only, not curren
     if (validIds.has('w-smartmoney')) value.leadWorkerId='w-smartmoney';
     value.supportingWorkerIds=value.supportingWorkerIds.filter(id=>id!==value.leadWorkerId);
   }
-  await getDatabasePool().query(
-    `UPDATE intelligence_task SET manager_plan_snapshot=$3::jsonb WHERE id=$1 AND owner_user_id=$2 AND status='running'`,
-    [task.id,task.ownerUserId,JSON.stringify(value)]);
+  value.canonicalTvlPlanning=canonicalPlanning;
+  if(canonical.plan&&canonical.intent){
+    Object.assign(value,canonical.plan);
+    value.canonicalTvlIntent=canonical.intent;
+    value.requirementInputDiagnostics=normalizePlannerRequirements(value.researchRequirements).diagnostics;
+  }
+  await assertTaskLease(task);
+  const saved=await getDatabasePool().query(
+    `UPDATE intelligence_task SET manager_plan_snapshot=$3::jsonb WHERE id=$1 AND owner_user_id=$2 AND status='running' AND attempts=$4 AND lease_until>now() RETURNING id`,
+    [task.id,task.ownerUserId,JSON.stringify(value),task.attempts]);
+  if(!saved.rowCount)throw new Error('INTELLIGENCE_TASK_LEASE_LOST');
   return value;
 }
 
@@ -1018,16 +1040,25 @@ async function executeResearch(
     await appendJobEvent({ ownerUserId: task.ownerUserId, jobId, workerId: route.leadWorkerId, eventType: 'job.intelligence.collected', title: 'Structured crypto intelligence collected', summary: `${providerFacts.filter((item) => item.status === 'verified').length} verified · ${providerFacts.filter((item) => item.status === 'partial').length} partial · ${providerFacts.filter((item) => item.status === 'unavailable' || item.status === 'error').length} unavailable/error`, status: 'RUNNING', eventId: `evt_job_intelligence_${task.id}` });
   }
   const executionDiagnostics=researchPlanDiagnostics(researchPlan,requirements,structuredEvidence,unavailableRequestedCapabilities);
+  const canonicalIntent=matchesCanonicalTvlRequirements(originalRequest,requirements);
+  const canonicalPlanMatches=!!canonicalIntent&&decision.canonicalTvlPlanning?.mode==='canonical'&&isDeepStrictEqual(decision.canonicalTvlIntent,canonicalIntent);
+  const fastPathContextChecks={
+    canonicalPlanMatches,
+    policyCurrent:decision.deterministicFastPathPolicy===DETERMINISTIC_FAST_PATH_POLICY,
+    firstAttempt:task.attempts===1,
+    freshManager:task.inputSource==='USER_MESSAGE'&&task.scope==='manager'&&context.scope==='manager'&&!!task.userMessageId&&context.userMessages.length===1&&context.userMessages[0]?.id===task.userMessageId&&context.recentMessages.length===1&&context.recentMessages[0]?.role==='user',
+    unbound:!task.workerId&&!task.jobId&&!context.workerId&&!context.jobId&&!previousReport,
+    autoModel:task.providerPreference==='auto'&&!task.modelPreference,
+    pinnedLead:route.status==='routable'&&route.leadWorkerId==='w-researcher'&&leadAssignment?.workerVersionId==='wv-researcher-1'&&leadAssignment.role==='lead'&&assignments.length===1,
+    emptyPrivateContext:leadExpertise?.status==='empty'&&leadKnowledge?.status==='empty',
+    automaticTeam:route.candidateWorkers.find(c=>c.workerId===route.leadWorkerId)?.collaborationProfile==='selective_automatic'&&!route.candidateWorkers.some(c=>c.explicitSelection)&&!decision.supportingWorkerIds.length&&!route.supportingWorkerIds.length,
+    readOnlyRoute:route.capabilityRoutes.every(c=>c.effect==='read'&&['research.web.search','research.web.read','research.source.extract','protocol.tvl.read'].includes(c.capabilityId)),
+    completePlan:unavailableRequestedCapabilities.length===0&&requirementContract.diagnostics.completenessStatus!=='known_gaps',
+    jobIdentity:jobId===`job_${task.id}`&&jobConversationId===`jobconv_${task.id}`,
+  };
   const fastPath=deterministicTvlFastPath({taskId:task.id,jobId,request:originalRequest,requirements,plan:executionDiagnostics,evidence:structuredEvidence,
     includedIds:evidencePacket.diagnostics.includedEvidenceIds,calculations:capabilityFirst.calculations,supportingWorkerIds:route.supportingWorkerIds,specialistSteps:[],
-    contextEligible:decision.deterministicFastPathPolicy===DETERMINISTIC_FAST_PATH_POLICY&&task.attempts===1&&task.inputSource==='USER_MESSAGE'&&task.scope==='manager'&&context.scope==='manager'&&
-      !!task.userMessageId&&context.userMessages.length===1&&context.userMessages[0]?.id===task.userMessageId&&context.recentMessages.length===1&&context.recentMessages[0]?.role==='user'&&
-      !task.workerId&&!task.jobId&&!context.workerId&&!context.jobId&&!previousReport&&task.providerPreference==='auto'&&!task.modelPreference&&
-      route.status==='routable'&&route.leadWorkerId==='w-researcher'&&leadAssignment?.workerVersionId==='wv-researcher-1'&&leadAssignment.role==='lead'&&assignments.length===1&&
-      leadExpertise?.status==='empty'&&leadKnowledge?.status==='empty'&&route.candidateWorkers.find(c=>c.workerId===route.leadWorkerId)?.collaborationProfile==='selective_automatic'&&
-      !route.candidateWorkers.some(c=>c.explicitSelection)&&!decision.supportingWorkerIds.length&&!route.supportingWorkerIds.length&&
-      route.capabilityRoutes.every(c=>c.effect==='read'&&['research.web.search','research.web.read','research.source.extract','protocol.tvl.read'].includes(c.capabilityId))&&
-      unavailableRequestedCapabilities.length===0&&requirementContract.diagnostics.completenessStatus!=='known_gaps'&&jobId===`job_${task.id}`&&jobConversationId===`jobconv_${task.id}`,
+    contextEligible:Object.values(fastPathContextChecks).every(Boolean),
     optionalExactTvl:capabilityFirst.mode==='optional_web_exact_tvl',eligibleEvidenceIds:capabilityFirst.eligibleEvidenceIds,replayedSynthesis:false,now:Date.now()});
   if(fastPath.result&&leadAssignment&&task.userMessageId){
     // First-party may be routable without an installation. The initial fast
@@ -1039,7 +1070,7 @@ async function executeResearch(
       const result=fastPath.result, row=structuredEvidence[0]!;
       const title=decision.title||'Research complete';
       const audit={policyVersion:DETERMINISTIC_FAST_PATH_POLICY,taskId:task.id,routeId:route.id,jobId,conversationId:context.conversationId,workerId:route.leadWorkerId,workerVersionId:leadAssignment.workerVersionId,
-        deterministicFastPath:fastPath.diagnostics,requirementCompleteness:requirementContract.diagnostics,researchRequirements:requirements,
+        deterministicFastPath:{...fastPath.diagnostics,contextChecks:fastPathContextChecks},canonicalTvlPlanning:decision.canonicalTvlPlanning,canonicalTvlIntent:decision.canonicalTvlIntent,requirementCompleteness:requirementContract.diagnostics,researchRequirements:requirements,
         researchExecutionPlan:executionDiagnostics,researchEvidencePacket:evidencePacket.diagnostics,capabilityFirstExecution:{...capabilityFirstManifest,actualWebPolicy:'not_invoked'},
         researchCoverageVerification:{...result.audit,reportContentHash:createHash('sha256').update(result.answer).digest('hex')},
         jobMessageId:`msg_job_result_${task.id}`,originMessageId:`msg_origin_result_${task.id}`};
@@ -1128,7 +1159,8 @@ ${leadCoverageInstructions}`;
     collaborationSelection:{policyVersion:'m17-r4f-v1',profile:route.candidateWorkers.find(c=>c.workerId===route.leadWorkerId)?.collaborationProfile??'protected_or_general',leadWorkerId:route.leadWorkerId,supportingWorkerIds:route.supportingWorkerIds,
       decisions:route.candidateWorkers.flatMap(c=>c.collaborationSelection?[c.collaborationSelection]:[]),assignments:specialistAssignments,
       ...(collaboration?{remainingModelCallsAtPlanning:collaboration.remainingModelCallsAtPlanning,reservedLeadCalls:collaboration.reservedLeadCalls,plannedSpecialistIds:collaboration.plannedSpecialistIds,budgetSkippedIds:collaboration.budgetSkippedIds,actualSpecialistSteps:collaboration.actualSpecialistSteps,completed:collaboration.completed,skipped:collaboration.skipped,failed:collaboration.failed}:{})},
-    deterministicFastPath:{...fastPath.diagnostics,leadResearchModelInvoked:replayedSynthesis?null:true,leadWebSearchCalls:research.value.webSearchCalls??null},
+    canonicalTvlPlanning:decision.canonicalTvlPlanning,canonicalTvlIntent:decision.canonicalTvlIntent,
+    deterministicFastPath:{...fastPath.diagnostics,contextChecks:fastPathContextChecks,leadResearchModelInvoked:replayedSynthesis?null:true,leadWebSearchCalls:research.value.webSearchCalls??null},
     capabilityFirstExecution:{...capabilityFirstManifest,actualWebPolicy:capabilityFirst.mode==='optional_web_exact_tvl'&&research.provider==='openai'&&!replayedSynthesis?'optional':'required_or_replayed'},
     ...(collaboration?{collaboration:{completed:collaboration.completed,skipped:collaboration.skipped,failed:collaboration.failed}}:{}),
     structuredIntelligenceEvidence: structuredEvidence.map((item) => ({ id: item.id, capabilityId: item.capabilityId, provider: item.provider, subject: item.subjectQuery, status: item.status, network:item.network??null, address:item.address??null, observedAt:item.observedAt, fetchedAt:item.fetchedAt, requestParameters:item.data.requestParameters??null, snapshotFingerprint:item.data.snapshotFingerprint??null, protocolResolution:item.data.protocolResolution??null, identityResolution:item.data.identityResolution??null, sourceUrl: item.sourceUrl ?? null })),

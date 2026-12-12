@@ -1,3 +1,4 @@
+export { canonicalTvlPlan, canonicalTvlIntent, matchesCanonicalTvlRequirements, CANONICAL_TVL_PLAN_POLICY, type CanonicalTvlIntent } from './canonicalTvlIntent.js';
 export { projectSpecialistEvidence, SPECIALIST_PROJECTION_POLICY, type SpecialistProjectionDiagnostics } from './specialistProjection.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { buildResearchExecutionPlan } from './researchPlan.js';

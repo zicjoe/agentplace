@@ -1,7 +1,8 @@
+import { matchesCanonicalTvlRequirements, type TvlObligation } from './canonicalTvlIntent.ts';
 import type { ResearchRequirementInput } from './researchPlan.js';
 
 export const TVL_REQUIREMENT_CONTRACT_POLICY='m17-r4h.4.1-v1';
-type Obligation='amount_usd'|'exact_scope'|'source_attribution'|'retrieval_time_or_unknown_measurement_time'|'conditional_disclosure'|'no_broader_substitution'|'read_only';
+type Obligation=TvlObligation;
 const normalize=(s:string)=>s.trim().toLowerCase().replace(/[–—]/g,'-').replace(/\s+/g,' ').replace(/\.$/,'');
 const escape=(s:string)=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 export function narrowTvlRequest(request:string){
@@ -14,6 +15,8 @@ export function narrowTvlRequest(request:string){
  * No substring matching, model-supplied flags, or ignored trailing qualifiers.
  * This is not general natural-language entailment. Unknown clauses fail closed. */
 export function compileTvlRequirementContract(request:string,requirements:readonly ResearchRequirementInput[]){
+  const canonical=matchesCanonicalTvlRequirements(request,requirements);
+  if(canonical)return {policyVersion:TVL_REQUIREMENT_CONTRACT_POLICY,objective:canonical.objective,scope:canonical.scope,rows:canonical.rows.map(row=>({id:row.id,status:'recognized' as const,obligations:row.obligations})),obligations:canonical.obligations,unsupportedRequirementIds:[] as string[],eligible:true,assessment:'canonical_intent_exact_rows' as const};
   const scope=narrowTvlRequest(request);
   const rows:Array<{id:string;obligations:Obligation[];status:'recognized'|'unsupported'}>=[];
   const seen=new Set<string>();

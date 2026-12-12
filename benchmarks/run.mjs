@@ -8,6 +8,7 @@ import {buildIntelligenceEvidencePacket as packet} from '../packages/intelligenc
 import {verifyResearchCoverage as verify, renderVerifiedResearch as render} from '../packages/intelligence/src/coverageVerification.ts';
 import {readPublicSnapshot, resolveScopedProtocolSnapshot} from '../packages/intelligence/src/publicSnapshots.ts';
 import {selectAutomaticSpecialists, plainAutomaticResearch} from '../packages/router/src/selectiveCollaboration.ts';
+import {canonicalFixture} from './canonical-tvl-fixture.mjs';
 import {fastPathFixture} from './deterministic-fast-path-fixture.mjs';
 import {specialistFixture} from './specialist-projection-fixture.mjs';
 import {buildCollaborationPlan} from '../apps/worker/src/collaborationPlan.ts';
@@ -77,6 +78,12 @@ await gate('structured-tvl-requirement-contract','recorded_planner_variations_re
   for(const text of negative){const g=fastPathFixture('r4h4-a',{requirements:[...f.input.requirements,{id:'R4',text}]});assert.equal(g.capability.mode,'targeted_web_required');const r=g.run();assert.equal(r.result,null);assert.ok(r.diagnostics.blockers.includes('unsupported_requirement_wording'));assert.ok(!r.diagnostics.blockers.includes('not_single_exact_planned_observation'));}
   return {recordedWordingCases:cases.length,eligibleCases:cases.length,blockedUnsupportedCases:negative.length,priorRecordedH4Fallback:true,reconstructedH41Eligible:true,measurementScope:'offline_branch_decision_not_live_invocation_ledger'};
 });
+await gate('canonical-tvl-intent-planning','four_recorded_planner_variants_reconstructed_evidence',()=>{
+  const ids=['r4g-a','r4g1-a','r4h4-a','r4h41-a'];const f=canonicalFixture();
+  for(const id of ids){const g=canonicalFixture(id);assert.deepEqual(g.decision,f.decision);assert.equal(g.input.plan.steps.length,1);assert.equal(g.capability.tvlRequirementContract.assessment,'canonical_intent_exact_rows');assert.equal(g.run().diagnostics.mode,'deterministic_exact_tvl');}
+  assert.equal(f.historical.metrics.structuredOperations,2);assert.equal(f.run().result.audit.facts[0].valueUsd,f.historical.snapshot.valueUsd);
+  return {recordedProposals:ids.length,canonicalPlanCount:1,previousRecordedStructuredOperations:2,canonicalPlannedStructuredOperations:1,recordedDownstreamResearchInvoked:true,eligibleBranchDownstreamResearchInvocations:0,managerInvocationRetained:true,actualProductionSavings:null};
+});
 const passed=results.filter(r=>r.status==='passed').length;
-console.log(JSON.stringify({schemaVersion:1,policyVersion:'m17-r4h.1-v1',suiteRevision:'m17-r4h.4.1-v1',mode:'offline',paidProviderRequests:0,correctnessGate:passed===results.length?'passed':'failed',passed,total:results.length,results,recordedBaselines:baseline,limitations:['Fixtures run selected pure production modules, not the full Worker/database orchestration.','Reconstructed evidence is not original raw provider data.','No model answer quality or production economic conclusions are established.']},null,2));
+console.log(JSON.stringify({schemaVersion:1,policyVersion:'m17-r4h.1-v1',suiteRevision:'m17-r4h.4.2-v1',mode:'offline',paidProviderRequests:0,correctnessGate:passed===results.length?'passed':'failed',passed,total:results.length,results,recordedBaselines:baseline,limitations:['Fixtures run selected pure production modules, not the full Worker/database orchestration.','Reconstructed evidence is not original raw provider data.','No model answer quality or production economic conclusions are established.']},null,2));
 if(passed!==results.length)process.exitCode=1;

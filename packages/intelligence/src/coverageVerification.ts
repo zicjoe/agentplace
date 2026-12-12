@@ -1,4 +1,5 @@
-import { compileTvlRequirementContract, TVL_REQUIREMENT_CONTRACT_POLICY } from './tvlRequirementContract.ts';
+import { CANONICAL_TVL_PLAN_POLICY } from './canonicalTvlIntent.ts';
+import { compileTvlRequirementContract } from './tvlRequirementContract.ts';
 import type { IntelligenceEvidence } from './index.js';
 import type { ResearchRequirementInput, researchPlanDiagnostics } from './researchPlan.js';
 
@@ -186,7 +187,7 @@ export function renderVerifiedResearch(answer:string,requirements:readonly Resea
 }
 
 
-export const DETERMINISTIC_FAST_PATH_POLICY=TVL_REQUIREMENT_CONTRACT_POLICY;
+export const DETERMINISTIC_FAST_PATH_POLICY=CANONICAL_TVL_PLAN_POLICY;
 export interface DeterministicFastPathDiagnostics {policyVersion:typeof DETERMINISTIC_FAST_PATH_POLICY;mode:'research_fallback'|'deterministic_exact_tvl';blockers:string[];avoidedLeadModelInvocations:number;leadResearchModelInvoked:boolean|null;leadWebSearchCalls:number|null;measurementScope:'downstream_research_only';tvlRequirementContract:ReturnType<typeof compileTvlRequirementContract>;}
 
 /** Shared typed requirement compiler, not keyword sufficiency.

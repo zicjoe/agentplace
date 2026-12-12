@@ -550,6 +550,63 @@
         "snapshotFingerprint": "2c43278eda1cff5bd2535c864170c65c31ed457da281fba40b09c25e2d62967a",
         "providerObservationTime": null
       }
+    },
+    "r4h41-a": {
+      "origin": "recorded_production_manifest_projection",
+      "assessedAt": "2026-12-12T18:33:49.871Z",
+      "requirements": [
+        "Identify a TVL observation specifically for Aave V3 on Arbitrum; distinguish it from Aave-wide, other-version, and cross-chain figures.",
+        "Report the TVL amount, currency, and latest available observation time.",
+        "Cite the source and explain its TVL definition if available.",
+        "If a version-and-chain-specific figure cannot be verified, state that limitation rather than substituting a broader figure."
+      ],
+      "subjects": [
+        {
+          "kind": "protocol",
+          "query": "Aave V3",
+          "network": "arbitrum"
+        }
+      ],
+      "requestedCapabilities": [
+        "research.web.search",
+        "research.web.read",
+        "research.source.extract",
+        "protocol.tvl.read",
+        "protocol.metrics.read"
+      ],
+      "metrics": {
+        "requirementRows": 4,
+        "typedFacts": 1,
+        "structuredOperations": 2,
+        "outboundAttempts": 1,
+        "snapshotReuses": 1,
+        "knownSnapshotGroups": 1,
+        "leadWebSearchCalls": 1,
+        "leadWebSearchCountBasis": "provider_reported",
+        "leadResearchModelInvoked": true,
+        "avoidedLeadModelInvocations": 0,
+        "leadPromptCharacters": 10620,
+        "evidenceCharacters": 4345,
+        "legacyEvidenceCharacters": 9636,
+        "fastPathBlockers": [
+          "protected_context_or_recovery",
+          "capability_first_not_eligible",
+          "unsupported_requirement_wording",
+          "not_single_exact_planned_observation"
+        ],
+        "invocationEconomics": null,
+        "endToEndLatencyMs": null,
+        "taskDurationSecondsApproximate": 18,
+        "answerQuality": "displayed amount, scope and retrieval time match recorded fact; other claims not independently verified"
+      },
+      "snapshot": {
+        "valueUsd": 348029204.34195095,
+        "retrievedAt": "2026-12-12T18:33:39.797Z",
+        "fetchedAt": "2026-12-12T18:33:39.956Z",
+        "sourceUrl": "https://defillama.com/protocol/aave-v3",
+        "snapshotFingerprint": "a1462ea1e861eef809cf2b62982595627ed084fea072b8d03006f38a9e0d67d8",
+        "providerObservationTime": null
+      }
     }
   }
 }

@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 const r=spawnSync(process.execPath,['--disable-warning=ExperimentalWarning','--experimental-strip-types','benchmarks/run.mjs'],{encoding:'utf8'});
 assert.equal(r.status,0,r.stdout+r.stderr);const report=JSON.parse(r.stdout);
-assert.equal(report.correctnessGate,'passed');assert.equal(report.paidProviderRequests,0);assert.ok(['m17-r4h.4-v1','m17-r4h.4.1-v1'].includes(report.suiteRevision));assert.ok(report.total>=11);
+assert.equal(report.correctnessGate,'passed');assert.equal(report.paidProviderRequests,0);assert.ok(['m17-r4h.4-v1','m17-r4h.4.1-v1','m17-r4h.4.2-v1'].includes(report.suiteRevision));assert.ok(report.total>=11);
 const gate=report.results.find(x=>x.id==='deterministic-intelligence-fast-path');assert.equal(gate.status,'passed');assert.equal(gate.metrics.avoidedDownstreamResearchInvocations,1);assert.equal(gate.metrics.managerInvocationRetained,true);
 const t=spawnSync(process.execPath,['--test','tests/m17-r4h4-fast-path.test.mjs'],{encoding:'utf8'});assert.equal(t.status,0,t.stdout+t.stderr);
 for(const [file,term] of [['packages/db/migrations/0033_deterministic_research_result.sql','deterministic_research_result jsonb'],['scripts/agentplace-production-diagnostics.sql','deterministic_research_result'],['package.json','pnpm verify:milestone-17-r4h4']])assert.ok(readFileSync(file,'utf8').includes(term));
