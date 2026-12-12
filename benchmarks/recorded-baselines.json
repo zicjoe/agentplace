@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "methodology": "Sanitized projections of five owner-supplied lead manifests, 2026-12-12. Not raw responses or complete ledger. Single samples per case; not controlled economic comparisons.",
+  "methodology": "Sanitized projections of seven owner-supplied lead manifests, 2026-12-12, plus recorded H.3 specialist metrics. Not raw responses or complete ledger. Single samples per case; not controlled economic comparisons.",
   "cases": {
     "r4g-a": {
       "origin": "recorded_production_manifest_projection",
@@ -8,7 +8,7 @@
       "requirements": [
         "Identify the latest available TVL for Aave V3 on Arbitrum, rather than Aave-wide or cross-chain TVL.",
         "Provide the observation time and source for the reported value.",
-        "State clearly if an Aave V3–specific Arbitrum figure cannot be verified."
+        "State clearly if an Aave V3\u2013specific Arbitrum figure cannot be verified."
       ],
       "subjects": [
         {
@@ -490,6 +490,66 @@
         "answerQuality": null
       },
       "snapshot": null
+    },
+    "r4h4-a": {
+      "origin": "recorded_production_manifest_projection",
+      "assessedAt": "2026-12-12T16:59:02.534Z",
+      "requirements": [
+        "Identify Aave V3 on Arbitrum specifically; do not substitute Aave-wide, other-version, or cross-chain TVL.",
+        "Report the latest available TVL, its currency, observation time, and attributed source.",
+        "If the available data cannot distinguish Aave V3 on Arbitrum, state that limitation rather than reporting a broader figure as the answer."
+      ],
+      "subjects": [
+        {
+          "kind": "protocol",
+          "query": "Aave V3",
+          "network": "arbitrum"
+        }
+      ],
+      "metrics": {
+        "requirementRows": 3,
+        "scopedObligations": null,
+        "typedFacts": 1,
+        "reportMode": "model_analysis_with_audit",
+        "coverageCounts": {
+          "partial": 1,
+          "verified": 0,
+          "unverified": 2,
+          "conflicting": 0,
+          "unavailable": 0
+        },
+        "leadWebSearchCalls": 1,
+        "leadWebSearchCountBasis": "provider_reported",
+        "leadPromptCharacters": 8688,
+        "evidenceCharacters": 2623,
+        "legacyEvidenceCharacters": 4864,
+        "structuredOperations": 1,
+        "outboundAttempts": 1,
+        "snapshotReuses": 0,
+        "knownSnapshotGroups": 1,
+        "specialistCompleted": 0,
+        "invocationEconomics": null,
+        "endToEndLatencyMs": null,
+        "answerQuality": null,
+        "fastPathBlockers": [
+          "capability_first_not_eligible",
+          "unsupported_requirement_wording",
+          "not_single_exact_planned_observation"
+        ],
+        "optionalSearchBlockers": [
+          "requirements_outside_tvl_policy"
+        ],
+        "leadResearchModelInvoked": true,
+        "avoidedLeadModelInvocations": 0
+      },
+      "snapshot": {
+        "valueUsd": 349153679.9095195,
+        "retrievedAt": "2026-12-12T16:58:52.024Z",
+        "fetchedAt": "2026-12-12T16:58:52.181Z",
+        "sourceUrl": "https://defillama.com/protocol/aave-v3",
+        "snapshotFingerprint": "2c43278eda1cff5bd2535c864170c65c31ed457da281fba40b09c25e2d62967a",
+        "providerObservationTime": null
+      }
     }
   }
 }

@@ -13,7 +13,7 @@ export async function commitDeterministicResearch(query:Query,a:DeterministicCom
   };
   // Hold the task row lock until commit. Reclaims cannot interleave with publication.
   await checked(`SELECT id FROM intelligence_task WHERE id=$1 AND owner_user_id=$2 AND attempts=$3 AND status='running'
-    AND attempts=1 AND manager_plan_snapshot->>'deterministicFastPathPolicy'='m17-r4h.4-v1'
+    AND attempts=1 AND manager_plan_snapshot->>'deterministicFastPathPolicy'='m17-r4h.4.1-v1'
     AND lease_until>clock_timestamp() AND deterministic_research_result IS NULL AND scope='manager' AND input_source='USER_MESSAGE'
     AND provider_preference='auto' AND model_preference IS NULL AND worker_id IS NULL AND job_id IS NULL AND conversation_id=$4 AND user_message_id=$5 FOR UPDATE`,[a.taskId,a.ownerUserId,a.attempt,a.originConversationId,a.userMessageId]);
   await checked(`SELECT id FROM job WHERE id=$1 AND owner_user_id=$2 AND kind='research' AND status='RUNNING' AND origin_type='user'

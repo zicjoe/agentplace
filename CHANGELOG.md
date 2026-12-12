@@ -1,3 +1,8 @@
+# M17-R4-H.4.1 review candidate — Structured deterministic TVL requirement contracts
+
+- Compile bounded complete requirement clauses to shared typed TVL obligations for both eligibility layers; preserve every original row and reject unknown extra instructions. Distinguish failed requirement eligibility from actual observation cardinality.
+- Replay all three recorded TVL wording variants with reconstructed evidence; retain all H.4 safety, atomic publication and ledger guards, version the plan/commit policy, no new migration, dependency, authority or paid operation.
+
 # M17-R4-H.4 review candidate — Deterministic intelligence fast path
 
 - For a narrow fresh exact TVL question, require explicit supported requirement forms, one verified task/Job-scoped DeFiLlama observation, automatic Manager context, pinned installed first-party researcher, no private guidance, and existing Router/budget/eligibility gates. All uncertain or protected cases retain normal research.

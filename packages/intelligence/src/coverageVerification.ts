@@ -1,3 +1,4 @@
+import { compileTvlRequirementContract, TVL_REQUIREMENT_CONTRACT_POLICY } from './tvlRequirementContract.ts';
 import type { IntelligenceEvidence } from './index.js';
 import type { ResearchRequirementInput, researchPlanDiagnostics } from './researchPlan.js';
 
@@ -185,10 +186,10 @@ export function renderVerifiedResearch(answer:string,requirements:readonly Resea
 }
 
 
-export const DETERMINISTIC_FAST_PATH_POLICY='m17-r4h.4-v1';
-export interface DeterministicFastPathDiagnostics {policyVersion:typeof DETERMINISTIC_FAST_PATH_POLICY;mode:'research_fallback'|'deterministic_exact_tvl';blockers:string[];avoidedLeadModelInvocations:number;leadResearchModelInvoked:boolean|null;leadWebSearchCalls:number|null;measurementScope:'downstream_research_only';}
+export const DETERMINISTIC_FAST_PATH_POLICY=TVL_REQUIREMENT_CONTRACT_POLICY;
+export interface DeterministicFastPathDiagnostics {policyVersion:typeof DETERMINISTIC_FAST_PATH_POLICY;mode:'research_fallback'|'deterministic_exact_tvl';blockers:string[];avoidedLeadModelInvocations:number;leadResearchModelInvoked:boolean|null;leadWebSearchCalls:number|null;measurementScope:'downstream_research_only';tvlRequirementContract:ReturnType<typeof compileTvlRequirementContract>;}
 
-/** Explicit allowlist of complete requirement forms, not keyword sufficiency.
+/** Shared typed requirement compiler, not keyword sufficiency.
  * The original request must itself match the narrow exact TVL grammar. Unknown
  * planner wording (even if it mentions TVL) retains the existing model path. */
 export function deterministicTvlFastPath(args:Omit<Parameters<typeof verifyResearchCoverage>[0], 'allowExactTvl'|'leadWebSearchCalls'|'leadWebSearchCountBasis'|'leadModelSourceCount'|'leadSourceCount'|'leadExecutionMode'>&{
@@ -199,42 +200,21 @@ export function deterministicTvlFastPath(args:Omit<Parameters<typeof verifyResea
   if(!args.contextEligible||args.replayedSynthesis||args.supportingWorkerIds.length||args.specialistSteps.length)blockers.push('protected_context_or_recovery');
   if(!args.optionalExactTvl)blockers.push('capability_first_not_eligible');
   if(!match)blockers.push('unsupported_request_shape');
-  const normalize=(s:string)=>s.trim().toLowerCase().replace(/[–—]/g,'-').replace(/\s+/g,' ').replace(/\.$/,'');
+  const tvlRequirementContract=compileTvlRequirementContract(args.request,args.requirements);
   const subject=match?.[1]??'',network=match?.[2]??'';
-  const amountForms=[
-    `Report the latest available TVL for ${subject} on ${network}, not ${subject.split(' ')[0]}-wide or cross-chain TVL.`,
-    `Identify the latest available TVL for ${subject} on ${network}, rather than ${subject.split(' ')[0]}-wide or cross-chain TVL.`,
-    `Report the current TVL of ${subject} on ${network}.`,
-    `Report the current TVL for ${subject} on ${network}.`,
-    `Report the latest available TVL for ${subject} on ${network}.`,
-    'Report the TVL amount and currency.',
-    'Report the TVL value in USD.',
-  ].map(normalize);
-  const auxiliaryForms=[
-    'Give the observation time or date and identify the source of the figure.',
-    'Provide the observation time and source for the reported value.',
-    'Provide the retrieval time and source.',
-    'Provide the source and retrieval timestamp.',
-    'State the source and observation time.',
-    `Verify that the figure is scoped to ${subject} on ${network}.`,
-    `Verify that the figure is scoped to ${subject} on ${network} rather than a broader figure.`,
-    `Verify that the figure is scoped to ${subject} on ${network} rather than cross-chain TVL.`,
-    `State clearly if an ${subject}-specific ${network} figure cannot be verified.`,
-    `If a current ${network}-specific ${subject} figure cannot be verified, state that limitation rather than substituting another TVL figure.`,
-    'Do not execute transactions.',
-  ].map(normalize);
-  if(!args.requirements.length||!args.requirements.some(r=>amountForms.includes(normalize(r.text)))||args.requirements.some(r=>r.appliesTo?.length||![...amountForms,...auxiliaryForms].includes(normalize(r.text))))blockers.push('unsupported_requirement_wording');
+  if(!tvlRequirementContract.eligible)blockers.push('unsupported_requirement_wording');
   // First release: exactly one planned TVL retrieval and one persisted observation.
   // More complex plans, partial/error rows, unknown provenance, or omitted rows
   // deliberately remain on the normal research path.
   const row=args.evidence[0],step=args.plan.steps[0],scope=args.plan.subjects[0];
   if(args.evidence.length!==1||args.plan.steps.length!==1||args.plan.subjects.length!==1||args.plan.omittedRoutes||args.plan.omittedSubjects||args.plan.skipped.length||args.plan.nonLiveCapabilities.length||args.calculations.length||
-    !row||!step||!scope||scope.kind!=='protocol'||canonical(scope.query)!==canonical(subject)||scope.network!==network.toLowerCase()||step.capabilityId!=='protocol.tvl.read'||step.evidenceIds.length!==1||step.evidenceIds[0]!==row.id||args.includedIds.length!==1||args.includedIds[0]!==row.id||args.eligibleEvidenceIds.length!==1||args.eligibleEvidenceIds[0]!==row.id||row.capabilityId!=='protocol.tvl.read'||row.status!=='verified'||Date.parse(row.fetchedAt)>args.now)blockers.push('not_single_exact_planned_observation');
-  const fallback=():{diagnostics:DeterministicFastPathDiagnostics;result:null}=>({diagnostics:{policyVersion:DETERMINISTIC_FAST_PATH_POLICY,mode:'research_fallback' as const,blockers,avoidedLeadModelInvocations:0,leadResearchModelInvoked:null,leadWebSearchCalls:null,measurementScope:'downstream_research_only' as const},result:null});
+    !row||!step||!scope||scope.kind!=='protocol'||canonical(scope.query)!==canonical(subject)||scope.network!==network.toLowerCase()||step.subject.kind!=='protocol'||canonical(step.subject.query)!==canonical(subject)||step.subject.network!==network.toLowerCase()||step.capabilityId!=='protocol.tvl.read'||step.evidenceIds.length!==1||step.evidenceIds[0]!==row.id||args.includedIds.length!==1||args.includedIds[0]!==row.id||row.capabilityId!=='protocol.tvl.read'||row.status!=='verified'||Date.parse(row.fetchedAt)>args.now)blockers.push('not_single_exact_planned_observation');
+  if(args.optionalExactTvl&&(args.eligibleEvidenceIds.length!==1||args.eligibleEvidenceIds[0]!==row?.id))blockers.push('capability_first_evidence_mismatch');
+  const fallback=():{diagnostics:DeterministicFastPathDiagnostics;result:null}=>({diagnostics:{policyVersion:DETERMINISTIC_FAST_PATH_POLICY,mode:'research_fallback' as const,blockers,tvlRequirementContract,avoidedLeadModelInvocations:0,leadResearchModelInvoked:null,leadWebSearchCalls:null,measurementScope:'downstream_research_only' as const},result:null});
   if(blockers.length)return fallback();
   const audit=verifyResearchCoverage({...args,allowExactTvl:true,leadExecutionMode:'no_model_invoked',leadWebSearchCalls:0,leadWebSearchCountBasis:'not_invoked',leadSourceCount:1,leadModelSourceCount:0});
   if(audit.reportMode!=='deterministic_exact_tvl'||audit.facts.length!==1){blockers.push('typed_fact_not_established');return fallback();}
-  const diagnostics:DeterministicFastPathDiagnostics={policyVersion:DETERMINISTIC_FAST_PATH_POLICY,mode:'deterministic_exact_tvl',blockers,avoidedLeadModelInvocations:1,leadResearchModelInvoked:false,leadWebSearchCalls:0,measurementScope:'downstream_research_only'};
+  const diagnostics:DeterministicFastPathDiagnostics={policyVersion:DETERMINISTIC_FAST_PATH_POLICY,mode:'deterministic_exact_tvl',blockers,tvlRequirementContract,avoidedLeadModelInvocations:1,leadResearchModelInvoked:false,leadWebSearchCalls:0,measurementScope:'downstream_research_only'};
   const answer=renderVerifiedResearch('',args.requirements,audit)+'\n\nThis answer was generated directly from the recorded provider observation without a downstream research-model invocation. The earlier Manager planning invocation is separate. Independent corroboration is not established.\n\nThe coverage audit assesses the recorded requirements; semantic completeness against arbitrary requests is not independently established.';
   return {diagnostics,result:{audit,answer}};
 }

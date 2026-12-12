@@ -127,7 +127,7 @@ WITH task_matches AS (
     FROM recent_tasks t
 )
 SELECT jsonb_pretty(jsonb_build_object(
-    'report', 'agentplace-production-research-diagnostics-r4h4',
+    'report', 'agentplace-production-research-diagnostics-r4h41',
     'deterministic_research_migration_applied', EXISTS(SELECT 1 FROM schema_migration WHERE filename='0033_deterministic_research_result.sql'),
     'compatibility_migration_applied', EXISTS(SELECT 1 FROM schema_migration WHERE filename='0032_first_party_research_compatibility.sql'),
     'first_party_worker_compatibility', COALESCE((SELECT jsonb_agg(jsonb_build_object(

@@ -1,3 +1,4 @@
+import { compileTvlRequirementContract } from './tvlRequirementContract.ts';
 import type { IntelligenceEvidence, IntelligenceInvocation, IntelligenceRouteInvocation, IntelligenceSubject } from './index.js';
 
 export const RESEARCH_PLAN_VERSION = 'm17-r4d-v1';
@@ -223,15 +224,8 @@ export function assessCapabilityFirst(args:{request:string;requirements:readonly
   const requestMatch=/^what is (?:the )?(?:current |latest )?(?:tvl|total value locked) (?:of|for) ([a-z0-9][a-z0-9 -]{1,60}) on (arbitrum|base|ethereum|bnb|solana)\??$/i.exec(args.request.trim());
   const now=args.now??Date.now();
   const subject=requestMatch?.[1]?.trim().toLowerCase();const network=requestMatch?.[2]?.toLowerCase();
-  // The Manager may generate a conditional disclosure rather than repeat the
-  // metric name. Accept that exact auxiliary obligation, not arbitrary prose.
-  const conditionalDisclosure=(text:string)=>{
-    if(!requestMatch)return false;
-    const expected=`State clearly if an ${requestMatch[1]}-specific ${requestMatch[2]} figure cannot be verified.`;
-    const normalize=(value:string)=>value.trim().toLowerCase().replace(/[–—]/g,'-').replace(/\s+/g,' ').replace(/\.$/,'');
-    return normalize(text)===normalize(expected);
-  };
-  const requirementSafe=args.requirements.length>0&&args.requirements.every(r=>!r.appliesTo?.length&&(/\b(?:tvl|total value locked|source|citation|observation time|timestamp|read.only|do not execute)\b/i.test(r.text)||conditionalDisclosure(r.text))&&! /\b(?:yield|apy|liquidity|risk|compare|borrow|withdraw|trend|history|historical|change|forecast|transaction cost|fees|multiple sources|independent|cross.check)\b/i.test(r.text));
+  const tvlRequirementContract=compileTvlRequirementContract(args.request,args.requirements);
+  const requirementSafe=tvlRequirementContract.eligible;
   const scoped=args.evidence.filter(e=>{
     const metric=record(e.data.scopedProtocolTvl);
     return !!subject&&e.status==='verified'&&e.provider==='defillama'&&e.capabilityId==='protocol.tvl.read'&&e.subjectQuery.toLowerCase()===subject&&e.network===network&&metric.network===network&&metric.match==='exact'&&finite(metric.tvlUsd)&&metric.tvlUsd>=0&&!!e.sourceUrl&&args.includedIds.includes(e.id)&&now-Date.parse(e.observedAt)>=0&&now-Date.parse(e.observedAt)<=120000;
@@ -249,5 +243,5 @@ export function assessCapabilityFirst(args:{request:string;requirements:readonly
   const note=[`CAPABILITY-FIRST ASSESSMENT (${CAPABILITY_FIRST_POLICY}): Candidate evidence counts are NOT verification of requirement sufficiency. Reuse material structured facts; do not rediscover them unnecessarily. Check exact asset, market, scope and freshness. Target web investigation at missing, partial, conflicting or insufficient requirements; never use protocol TVL as available withdrawal liquidity.`,gaps,
     ...(eligible?['Narrow exact chain TVL observation is available. Web search is optional only for this narrow request; use it if evidence is insufficient. Attribute the source and retrieval time.']:[]),
     ...(calculations.length?[`DETERMINISTIC HYPOTHETICAL CALCULATIONS: ${JSON.stringify(calculations)}. Formula principal USD × displayed annual APY / 100; assumes USD value and APY stay constant for one year. Candidate pools are not confirmed native-asset or lending markets; exclude fees, changes in rates and losses. Use only if the exact market is independently established; otherwise disclose uncertainty.`]:[])].join('\n');
-  return {policyVersion:CAPABILITY_FIRST_POLICY,mode:eligible?'optional_web_exact_tvl':'targeted_web_required',assessments,calculations,optionalSearchBlockers,candidateExactTvlEvidenceCount:scoped.length,eligibleEvidenceIds:eligible?scoped.map(e=>e.id):[],note} as const;
+  return {policyVersion:CAPABILITY_FIRST_POLICY,mode:eligible?'optional_web_exact_tvl':'targeted_web_required',assessments,calculations,tvlRequirementContract,optionalSearchBlockers,candidateExactTvlEvidenceCount:scoped.length,eligibleEvidenceIds:eligible?scoped.map(e=>e.id):[],note} as const;
 }
