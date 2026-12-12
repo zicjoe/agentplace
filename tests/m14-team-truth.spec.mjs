@@ -45,7 +45,7 @@ test('explicit installed Worker versions are pinned to Router inputs',()=>{
   assert.match(worker,/owner_user_id=\$1 AND worker_definition_id=ANY\(\$2::text\[\]\)/);
   assert.match(worker,/\.\.\.selectedVersions\.map\(\(item\)=>\[item\.worker_definition_id,item\.worker_version_id\]\)/);
   assert.match(worker,/forcedSupportingWorkerIds/);
-  assert.match(worker,/objectRequest\.selectedWorkers\.filter\(id=>!routed\.has\(id\)\)/);
+  assert.match(worker,/objectRequest\.selectedWorkers\.filter\(id=>!routed\.has\(id\)\|\|route\.candidateWorkers\.some\(c=>c\.workerId===id&&c\.explicitSelection\?\.status===\x27rejected\x27\)\)/);
   assert.match(worker,/I haven't silently replaced it or started a new Job/);
 });
 

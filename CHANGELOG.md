@@ -657,3 +657,9 @@
 
 - Replace detached lifecycle panel with latest-reply contextual review, transition-based hints and persistent Actions menu. Preserve confirmations and pinned releases; use fixed domain-based first-task suggestions for custom Workers.
 - Stage 2D-A.1 historical verifier updated for renamed controls; no safety assertion removed. Production acceptance pending.
+
+## M17-R4-F.1 — Worker capability compatibility (review candidate)
+
+- Add migration 0032 for first-party read-only capability routes and three corrected, immutable 1.0.1 research contracts; preserve existing installation and Job pins.
+- Persist explicit Manager Worker eligibility reasons and exact accepted release pins; refuse incomplete explicit teams before Job creation.
+- Keep specialized financial Worker readiness limited to research and extend the owner-scoped production diagnostics exporter to include rejected routes, installed-version compatibility and specialist execution states.

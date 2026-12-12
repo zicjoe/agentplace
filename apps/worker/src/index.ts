@@ -563,6 +563,7 @@ async function routeTask(task: IntelligenceTask, context: IntelligenceContextVal
     ...(forcedLeadWorkerId ? { forcedLeadWorkerId } : {}),
     ...(forcedSupportingWorkerIds ? { forcedSupportingWorkerIds } : {}),
     ...(Object.keys(forcedWorkerVersionIds).length ? { forcedWorkerVersionIds } : {}),
+    ...(context.scope==='manager'&&!existingJob&&selectedWorkers.length?{explicitWorkerIds:selectedWorkers}:{}),
     ...(task.inputSource==='USER_MESSAGE'&&context.scope==='manager'&&!existingJob&&!task.jobId&&!task.workerId&&!task.modelPreference&&!previousReport&&!selectedWorkers.length&&context.recentMessages.length===1&&context.recentMessages[0]?.role==='user'?{selectiveCollaborationRequest:taskText(task,context)}:{}),
   });
   if(recoveredJob&&existingJob&&(route.leadWorkerId!==existingJob.leadWorkerId||route.supportingWorkerIds.length!==existingJob.supportingWorkerIds.length||existingJob.supportingWorkerIds.some(id=>!route.supportingWorkerIds.includes(id))))throw new Error('JOB_TEAM_CHANGED_ON_RECOVERY');
@@ -1626,9 +1627,11 @@ async function processTask(task: IntelligenceTask, traceId: TraceId): Promise<vo
   }
   if(objectRequest?.selectedWorkers.length){
     const routed=new Set([route.leadWorkerId,...route.supportingWorkerIds]);
-    const omitted=objectRequest.selectedWorkers.filter(id=>!routed.has(id));
+    const omitted=objectRequest.selectedWorkers.filter(id=>!routed.has(id)||route.candidateWorkers.some(c=>c.workerId===id&&c.explicitSelection?.status==='rejected'));
     if(omitted.length){
-      await addAssistantMessage(task.ownerUserId,context.conversationId,`I couldn't route every Worker you explicitly selected (${omitted.join(', ')}). At least one Worker lacks eligibility or compatible capabilities for this Job. I haven't silently replaced it or started a new Job; please revise the Worker team or goal.`);
+      const explanations:Record<string,string>={installed_version_unavailable:'no active eligible installation was found',pinned_version_unavailable:'the installed release could not be loaded',worker_ineligible:'the Worker is not eligible',no_compatible_capability:'the installed release has no registered capability matching this request',no_routable_read_capability:'none of the matched read capabilities is currently routable',not_in_routed_team:'the Worker could not be included in the eligible team'};
+      const detail=omitted.map(id=>{const candidate=route.candidateWorkers.find(c=>c.workerId===id);return `${candidate?.name??id}: ${explanations[candidate?.explicitSelection?.reason??'']??'eligibility could not be established'}`;}).join('; ');
+      await addAssistantMessage(task.ownerUserId,context.conversationId,`I couldn't route every Worker you explicitly selected. ${detail}. I haven't silently replaced it or started a new Job; please check the selected Workers or revise the goal.`);
       await completeIntelligenceTask(task.id);
       return;
     }

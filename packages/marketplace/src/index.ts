@@ -140,6 +140,19 @@ export async function listDiscoverSupply(): Promise<DiscoverItem[]> {
   for (const row of workerRows.rows) {
     const required = strings(row.default_capability_requirements);
     const readiness = await workerReadiness(row.version_id, required);
+    // These corrected first-party contracts support bounded public research,
+    // not full market/position operation. Even healthy research routes must
+    // not promote the advertised financial specialty to full readiness.
+    const researchLimits:Record<string,string>={
+      'wv-defi-2':'Public DeFi research only; exact lending reserves, positions and execution are not established.',
+      'wv-stablecoin-2':'Public stablecoin research only; exact asset identity, balances and execution are not guaranteed.',
+      'wv-perps-2':'Grounded public research only; no dedicated live perpetuals market or position connector.',
+    };
+    const researchLimit=row.origin==='agentplace-original'?researchLimits[row.version_id]:undefined;
+    if(researchLimit){
+      if(readiness.readiness==='available')readiness.readiness='limited';
+      readiness.reason=`${researchLimit} ${readiness.reason}`;
+    }
     const offer = await getMarketplaceOffer('worker', row.id);
     const reputation = await workerReputation(row.id);
     workers.push({

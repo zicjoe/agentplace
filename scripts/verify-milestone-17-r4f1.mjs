@@ -1,0 +1,10 @@
+import {readFileSync} from 'node:fs';
+const requireAll=(path,values)=>{const source=readFileSync(path,'utf8');for(const value of values)if(!source.includes(value))throw Error(`R4-F.1 missing ${value} in ${path}`);};
+requireAll('packages/db/migrations/0032_first_party_research_compatibility.sql',['wv-defi-1','wv-defi-2','wv-stablecoin-1','wv-stablecoin-2','wv-perps-1','wv-perps-2','c.effect=\'read\'','c.authority_requirement=\'none\'','ON CONFLICT (worker_version_id,canonical_capability_id) DO NOTHING']);
+requireAll('packages/router/src/explicitWorkerEligibility.ts',['m17-r4f.1-v1','no_routable_read_capability','pinned_version_unavailable']);
+requireAll('packages/router/src/index.ts',['explicitWorkerIds','candidate.explicitSelection=assessExplicitWorker','candidate.collaborationVersionId=candidate.evaluatedVersionId']);
+requireAll('apps/worker/src/index.ts',['explicitWorkerIds:selectedWorkers','no_compatible_capability','workerVersionOverrides: selectedVersionOverrides']);
+requireAll('packages/marketplace/src/index.ts',['wv-defi-2','wv-stablecoin-2','wv-perps-2',"readiness.readiness='limited'"]);
+requireAll('scripts/agentplace-production-diagnostics.sql',['READ ONLY','compatibility_migration_applied','first_party_worker_compatibility','route_decision','orchestration_steps','model_invocations']);
+requireAll('package.json',['pnpm verify:milestone-17-r4f1']);
+console.log('PASS: M17-R4-F.1 first-party read compatibility, immutable releases, explicit team eligibility and unified diagnostic export.');

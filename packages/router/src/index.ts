@@ -1,3 +1,4 @@
+import { assessExplicitWorker, type ExplicitWorkerEligibility } from './explicitWorkerEligibility.js';
 import { COLLABORATION_POLICY, plainAutomaticResearch, selectAutomaticSpecialists, type CollaborationSelection } from './selectiveCollaboration.js';
 import {
   configuredIntelligenceProviders,
@@ -71,6 +72,8 @@ export interface CandidateWorkerDecision {
   collaborationSelection?: CollaborationSelection;
   collaborationProfile?: 'selective_automatic'|'protected_or_general';
   collaborationVersionId?: string;
+  evaluatedVersionId?: string;
+  explicitSelection?: ExplicitWorkerEligibility;
   eligible: boolean;
   reason: string;
 }
@@ -285,6 +288,7 @@ function workerCandidates(
       name: worker.name,
       score,
       matchedCapabilityIds: matched,
+      evaluatedVersionId: worker.versionId,
       eligible,
       reason: eligible ? (matched.length ? `Matches ${matched.length} requested ${matched.length === 1 ? 'capability' : 'capabilities'}.` : 'Published Worker; no direct capability match.') : 'Worker is quarantined.',
     };
@@ -392,6 +396,7 @@ export async function planRoute(args: {
   forcedSupportingWorkerIds?: string[];
   forcedWorkerVersionIds?: Record<string,string>;
   selectiveCollaborationRequest?: string;
+  explicitWorkerIds?: readonly string[];
 }): Promise<DurableRouteDecision> {
   const [capabilities, implementations, publicCatalog, allCompatibility, telegraphImplementations] = await Promise.all([
     listCanonicalCapabilities(),
@@ -503,11 +508,30 @@ export async function planRoute(args: {
   const unavailableCapabilities = requiredRoutes.filter((route) => route.status !== 'routable').map((route) => route.capabilityId);
   const hasBlockedWrite = requiredRoutes.some((route) => route.status === 'blocked');
   const researchSearchRoutable = capabilityRoutes.some((route) => route.capabilityId === 'research.web.search' && route.status === 'routable');
-  const status: RouteDecisionStatus = hasBlockedWrite || routableRequired.length === 0 || !researchSearchRoutable
+  let status: RouteDecisionStatus = hasBlockedWrite || routableRequired.length === 0 || !researchSearchRoutable
     ? 'blocked'
     : unavailableCapabilities.length
       ? 'partially-routable'
       : 'routable';
+  // A named, owner-selected Manager team must use the actual installed release.
+  // Never fall back to a latest public release for a missing/ineligible pin.
+  const explicitIds=new Set(args.explicitWorkerIds??[]);
+  const liveReadIds=capabilityRoutes.filter(r=>r.effect==='read'&&r.status==='routable').map(r=>r.capabilityId);
+  for(const workerId of explicitIds){
+    let candidate=candidateWorkers.find(c=>c.workerId===workerId);
+    if(!candidate){
+      candidate={workerId,name:workerId,score:-1,matchedCapabilityIds:[],eligible:false,reason:'Selected Worker release is not in the eligible catalog.'};
+      candidateWorkers.push(candidate);
+    }
+    candidate.explicitSelection=assessExplicitWorker({
+      ...(forcedVersions[workerId]?{installedVersionId:forcedVersions[workerId]}:{}),
+      ...(candidate.evaluatedVersionId?{catalogVersionId:candidate.evaluatedVersionId}:{}),
+      eligible:candidate.eligible,matchedCapabilityIds:candidate.matchedCapabilityIds,routableReadCapabilityIds:liveReadIds,
+      inTeam:team.leadWorkerId===workerId||team.supportingWorkerIds.includes(workerId),
+    });
+    if(candidate.explicitSelection.status==='rejected')status='blocked';
+    else if(candidate.evaluatedVersionId)candidate.collaborationVersionId=candidate.evaluatedVersionId;
+  }
   // Reduce overlap only before creating a new automatic Job. Forced and
   // non-first-party teams remain intact. No capability route is changed.
   const requestedSelective=status!=='blocked'&&capabilityRoutes.every(r=>r.effect==='read')&&!args.forcedLeadWorkerId&&!args.forcedSupportingWorkerIds&&!!args.selectiveCollaborationRequest&&plainAutomaticResearch(args.selectiveCollaborationRequest,catalog);
@@ -531,7 +555,7 @@ export async function planRoute(args: {
   // Retain all relevant selection decisions inside the existing 12-candidate
   // bound, without changing the score ordering shown to callers.
   const diagnosticIds=new Set<string>();
-  for(const candidate of candidateWorkers.filter(c=>c.collaborationSelection||c.workerId===team.leadWorkerId))diagnosticIds.add(candidate.workerId);
+  for(const candidate of candidateWorkers.filter(c=>c.collaborationSelection||c.explicitSelection||c.workerId===team.leadWorkerId))diagnosticIds.add(candidate.workerId);
   for(const candidate of candidateWorkers){if(diagnosticIds.size>=12)break;diagnosticIds.add(candidate.workerId);}
   const diagnosticCandidates=candidateWorkers.filter(c=>diagnosticIds.has(c.workerId));
   const lead = catalog.find((worker) => worker.id === team.leadWorkerId);
@@ -545,7 +569,7 @@ export async function planRoute(args: {
     routableCount: routableRequired.length,
     unavailableCount: unavailableCapabilities.length,
     selectedProviders: capabilityRoutes.map((route) => route.selectedProvider ?? '').filter(Boolean),
-  }) + (selective.profile==='selective_automatic' ? ` ${COLLABORATION_POLICY}: ${selective.decisions.filter(d=>d.decision==='not_selected').length} overlapping automatic specialist candidate(s) not selected; retained team checked by existing runtime eligibility.` : '');
+  }) + (candidateWorkers.some(c=>c.explicitSelection?.status==='rejected') ? ' The explicitly selected team could not be routed; no Job may start.' : '') + (selective.profile==='selective_automatic' ? ` ${COLLABORATION_POLICY}: ${selective.decisions.filter(d=>d.decision==='not_selected').length} overlapping automatic specialist candidate(s) not selected; retained team checked by existing runtime eligibility.` : '');
   const id = `route_${args.taskId}`;
   await getDatabasePool().query(
     `INSERT INTO route_decision(
