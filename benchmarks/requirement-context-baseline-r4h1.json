@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "origin": "offline_same_recorded_planner_fixture",
+  "baseline": "R4-H.1 accepted repository",
+  "fixture": "recorded-baselines.json cases.r4g1-b and benchmarks/run.mjs lendingRequest",
+  "nonLiveCapabilities": [],
+  "requirementRows": 19,
+  "scopedObligations": 28,
+  "userRequirementCharacters": 2966,
+  "systemCoverageInstructionCharacters": 4260,
+  "combinedCharacters": 7226,
+  "limitations": "Only the requirement rows and system coverage-instruction component. Not total prompt, tokens, cost, latency or answer quality."
+}

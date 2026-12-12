@@ -1,3 +1,8 @@
+# M17-R4-H.2 review candidate — Requirement and context optimization
+
+- Merge recognized repeated lending obligations with explicit qualifier preservation, preserve unknown wording and scope gaps, correct protocol/Base slash association.
+- Serialize shared scope groups once and stop repeating the lead requirement list in both prompt messages; retain coverage correction and durable plan compatibility. Add same-fixture context gate and owner-scoped diagnostics; no new paid operation, dependency, migration or authority change.
+
 # M17-R4-H.1 review candidate — Benchmarking foundation
 
 - Offline correctness gates execute selected production modules; distinguish sanitized recorded baselines, reconstructed evidence and synthetic fixtures.

@@ -1,0 +1,11 @@
+import {spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const r=spawnSync(process.execPath,['--disable-warning=ExperimentalWarning','--experimental-strip-types','benchmarks/run.mjs'],{encoding:'utf8'});
+assert.equal(r.status,0,r.stdout+r.stderr);
+const report=JSON.parse(r.stdout);
+assert.equal(report.correctnessGate,'passed');assert.equal(report.paidProviderRequests,0);
+const gate=report.results.find(x=>x.id==='requirement-context-optimization');assert.equal(gate.status,'passed');assert.equal(gate.metrics.representedObligations,28);assert.equal(gate.metrics.requirementRows,11);assert.ok(gate.metrics.combinedCharacters<gate.metrics.baselineCombinedCharacters);
+const p=JSON.parse(readFileSync('package.json','utf8'));assert.ok(p.scripts.check.includes('pnpm verify:milestone-17-r4h2'));
+assert.ok(readFileSync('scripts/agentplace-production-diagnostics.sql','utf8').includes('requirementContextOptimization'));
+console.log(`PASS: M17-R4-H.2 ${report.passed}/${report.total} offline gates, 28 scoped obligations, bounded qualifier merges, and compact requirement context.`);

@@ -115,7 +115,7 @@ export function researchPlanGapNote(plan: ResearchExecutionPlan): string {
 
 
 export const CAPABILITY_FIRST_POLICY = 'm17-r4e-v1';
-export const REQUIREMENT_ASSOCIATION_POLICY = 'm17-r4g-v1';
+export const REQUIREMENT_ASSOCIATION_POLICY = 'm17-r4h.2-v1';
 export type ResearchRequirementInput = {id:string;text:string;appliesTo?:readonly {kind:'protocol';query:string;network:string}[]};
 
 const families: readonly {key:string;pattern:RegExp;capabilities:readonly string[]}[] = [
@@ -142,7 +142,11 @@ export function explicitRequirementNetworks(text:string,steps:readonly ResearchP
   const other=known.filter(n=>n.toLowerCase()!=='base').map(n=>n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|');
   const financial=/\bbase(?:[ -]+(?:supply|borrow(?:ing)?|lending|deposit|interest|incentive|reward|gross|net|variable|annual|trading)){0,3}[ -]+(?:apy[s]?|apr[s]?|yield[s]?|rate[s]?|return[s]?|reward[s]?|fee[s]?|interest)\b/gi;
   const networkText=text.replace(financial,' ');
-  const baseScope=/\b(?:on|across|within|onto|from|to|in)\s+(?:the\s+)?base\b|\bbase\s+(?:chain|network|blockchain|mainnet|deployment|markets?)\b|\bbase['’]s\b/i.test(networkText)
+  // Slash-delimited known protocol/chain pairs are explicit network syntax.
+  // Test the original text: "Aave/Base supply APY" otherwise loses Base
+  // when the financial phrase is stripped. This is advisory, not a route.
+  const protocolSlashBase=steps.some(s=>s.subject.kind==='protocol'&&new RegExp(`(?:^|[^a-z0-9])${s.subject.query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}\\s*/\\s*base\\b`,'i').test(text));
+  const baseScope=protocolSlashBase||/\b(?:on|across|within|onto|from|to|in)\s+(?:the\s+)?base\b|\bbase\s+(?:chain|network|blockchain|mainnet|deployment|markets?)\b|\bbase['’]s\b/i.test(networkText)
     || (!!other&&new RegExp(`\\b(?:base\\s*(?:,|and|or|/)\\s*(?:${other})|(?:${other})\\s*(?:,|and|or|/)\\s*base)\\b`,'i').test(networkText));
   return known.filter(n=>n.toLowerCase()==='base'?baseScope:mentions(networkText,n));
 }

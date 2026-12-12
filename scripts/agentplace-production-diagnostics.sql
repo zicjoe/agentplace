@@ -1,4 +1,4 @@
--- AgentPlace R4-G.1 / H.1 operator export for psql. No writes or model calls.
+-- AgentPlace R4-G.1 / H.1 / H.2 operator export for psql. No writes or model calls.
 -- Required: \set owner_id '<your owner_user_id>'
 -- Optional: \set search 'Aave' (or conversation/task/Job ID; '' = latest)
 -- Optional: \set max_tasks 3 (clamped to 1..20)
@@ -92,7 +92,7 @@ WITH task_matches AS (
                             'conversationId','jobId','scope','workerId','routeId','routeStatus',
                             'contextProfile','requirementInputDiagnostics','managerRouting','capabilityDiscovery','capabilityIds',
                             'userCharacters','systemCharacters','recentMessageCount',
-                            'intelligenceSubjects','researchRequirements','requirementCompleteness','requestedCapabilities',
+                            'intelligenceSubjects','researchRequirements','requirementCompleteness','requirementContextOptimization','requestedCapabilities',
                             'researchExecutionPlan','researchEvidencePacket','researchPromptCharacters',
                             'capabilityFirstExecution','structuredIntelligenceEvidence',
                             'selectedCapabilityRoutes','unavailableRequestedCapabilities',
