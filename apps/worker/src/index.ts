@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { compactEducationPrompt, isCompactEducationAnswer, compactEducationDecision } from './managerEducation.js';
 import { buildCollaborationPlan, checkCollaborationDependencies, assignSpecialistRequirements, type SpecialistAssignment } from './collaborationPlan.js';
 import { directWorkerBinding, isDirectWorkerLead, type DirectWorkerBinding } from './directWorkerBinding.js';
@@ -59,7 +59,7 @@ import {
 import { createTraceId, defineService, parseEnvironmentContract, type TraceId } from '@agent-place/shared';
 import { createServiceLogger } from '@agent-place/observability';
 import { getUserWorker, getWorkerCatalogVersions, getJobPinnedWorkerExpertise, creatorGuidancePrompt, expertiseRuntimeManifest, getJobPinnedWorkerKnowledge, creatorKnowledgePrompt, knowledgeManifest, listWorkerCatalog } from '@agent-place/workers';
-import { buildResearchExecutionPlan, researchPlanDiagnostics, researchPlanGapNote, evidencePriorities, assessCapabilityFirst, collectRoutedIntelligenceWithFallback, intelligenceEvidencePromptPacket, reconcileResearchRuntimeClaims, type EvidencePacketDiagnostics, type IntelligenceSubject } from '@agent-place/intelligence';
+import { buildResearchExecutionPlan, researchPlanDiagnostics, researchPlanGapNote, evidencePriorities, assessCapabilityFirst, collectRoutedIntelligenceWithFallback, intelligenceEvidencePromptPacket, reconcileResearchRuntimeClaims, verifyResearchCoverage, renderVerifiedResearch, type EvidencePacketDiagnostics, type IntelligenceSubject } from '@agent-place/intelligence';
 import { managerCapabilityContext } from './capabilityShortlist.js';
 import {
   appendCoverageFallback,
@@ -231,9 +231,10 @@ async function recordCompletedRun<T>(
   manifest: Record<string, unknown>,
   jobId?: string,
   workerId?: string,
-): Promise<void> {
+): Promise<string> {
+  const id=`mr_${randomUUID()}`;
   await recordModelRun({
-    id: `mr_${randomUUID()}`,
+    id,
     taskId: task.id,
     ownerUserId: task.ownerUserId,
     ...(run.invocationId ? {invocationId:run.invocationId} : {}),
@@ -251,6 +252,7 @@ async function recordCompletedRun<T>(
     latencyMs: run.latencyMs,
     status: 'completed',
   });
+  return id;
 }
 
 async function enforceCostLimit(ownerUserId: string): Promise<void> {
@@ -1068,9 +1070,10 @@ ${coverageInstructions}`;
     structuredIntelligenceEvidence: structuredEvidence.map((item) => ({ id: item.id, capabilityId: item.capabilityId, provider: item.provider, subject: item.subjectQuery, status: item.status, network:item.network??null, address:item.address??null, observedAt:item.observedAt, fetchedAt:item.fetchedAt, requestParameters:item.data.requestParameters??null, snapshotFingerprint:item.data.snapshotFingerprint??null, protocolResolution:item.data.protocolResolution??null, identityResolution:item.data.identityResolution??null, sourceUrl: item.sourceUrl ?? null })),
     selectedCapabilityRoutes: route.capabilityRoutes.map((capability) => ({ capabilityId: capability.capabilityId, status: capability.status, selectedProvider: capability.selectedProvider ?? null, selectedImplementationId: capability.selectedImplementationId ?? null })),
   };
+  let leadRunId:string|undefined;
   if(!replayedSynthesis){
     await assertTaskLease(task);
-    await recordCompletedRun(task,research,'research-web',{...manifest,researchEvidencePacket:evidencePacket.diagnostics,
+    leadRunId=await recordCompletedRun(task,research,'research-web',{...manifest,researchEvidencePacket:evidencePacket.diagnostics,
       researchPromptCharacters:{system:system.length,user:leadInputCharacters}},jobId,route.leadWorkerId);
     if(leadKnowledge&&route.leadWorkerId.startsWith('cw_'))await appendJobEvent({ownerUserId:task.ownerUserId,jobId,workerId:route.leadWorkerId,
       eventType:'job.creator-knowledge.context',title:leadKnowledge.status==='included'?'Private knowledge supplied to research':'Private knowledge not supplied to research',
@@ -1102,8 +1105,17 @@ ${coverageInstructions}`;
   const structuredSynthesisSources=capabilityFirst.mode==='optional_web_exact_tvl'&&research.provider==='openai'&&!replayedSynthesis
     ? structuredEvidence.filter(e=>capabilityFirst.eligibleEvidenceIds.includes(e.id)&&e.sourceUrl).map(e=>({url:e.sourceUrl!,title:`${e.provider} · ${e.capabilityId} · ${e.subjectQuery} · ${e.network??'global'} (retrieved ${e.observedAt})`})) : [];
   const leadSources=[...new Map([...structuredSynthesisSources,...research.value.sources].map(source=>[source.url,source])).values()];
+  // Coverage is computed from typed, task-scoped provider observations, never
+  // from a model's claimed verification labels. The exact TVL renderer is
+  // deliberately limited to the already-approved narrow synthesis policy.
+  const assessCoverage=()=>verifyResearchCoverage({taskId:task.id,jobId,request:originalRequest,requirements,
+    plan:executionDiagnostics,evidence:structuredEvidence,includedIds:evidencePacket.diagnostics.includedEvidenceIds,
+    calculations:capabilityFirst.calculations,supportingWorkerIds:route.supportingWorkerIds,
+    specialistSteps:collaboration?.actualSpecialistSteps??[],allowExactTvl:capabilityFirst.mode==='optional_web_exact_tvl'&&research.provider==='openai',
+    replayedSynthesis,now:Date.now(),leadSourceCount:leadSources.length,leadModelSourceCount:research.value.sources.length,
+    leadWebSearchCalls:research.value.webSearchCalls??null,leadWebSearchCountBasis:research.value.webSearchCountBasis??null});
   let coveredAnswer = research.value.answer.trim();
-  if (!hasResearchCoverage(coveredAnswer, requirements)) {
+  if (!hasResearchCoverage(coveredAnswer, requirements) && assessCoverage().reportMode!=='deterministic_exact_tvl' && !replayedSynthesis) {
     await updateJobRuntime(task.ownerUserId, jobId, { status: 'RUNNING', currentStage: 'Validating research coverage' });
     try {
       await enforceCostLimit(task.ownerUserId);
@@ -1133,12 +1145,28 @@ ${coverageInstructions}`;
   }
   // A deterministic correction, grounded in persisted evidence, protects the
   // final user-visible response even if an LLM coverage rewrite regresses.
-  coveredAnswer = reconcileResearchRuntimeClaims(coveredAnswer, structuredEvidence);
+  if(!replayedSynthesis)coveredAnswer = reconcileResearchRuntimeClaims(coveredAnswer, structuredEvidence);
+  const coverageVerification=assessCoverage();
+  coveredAnswer = renderVerifiedResearch(coveredAnswer,requirements,coverageVerification);
 
   const sourceLines = leadSources.slice(0, 8).map((source, index) => `${index + 1}. ${source.title} — ${source.url}`);
   const collaborationNotice=collaboration && (collaboration.skipped||collaboration.failed)
     ? `**Worker collaboration:** ${collaboration.completed} completed independent research, ${collaboration.skipped} skipped by budget, ${collaboration.failed} unavailable. Skipped/failed Workers provided no findings.\n\n` : '';
   const answer = `${collaborationNotice}${coveredAnswer}${sourceLines.length ? `\n\n## Sources\n${sourceLines.join('\n')}` : '\n\nI completed the research, but the provider returned no preservable source URLs. Treat unsupported current claims cautiously.'}`;
+  await assertTaskLease(task);
+  const finalCoverage={...coverageVerification,reportContentHash:createHash('sha256').update(answer).digest('hex')};
+  if(leadRunId){
+    const saved=await getDatabasePool().query(`UPDATE model_run SET context_manifest=context_manifest || jsonb_build_object('researchCoverageVerification',$6::jsonb)
+      WHERE id=$1 AND owner_user_id=$2 AND task_id=$3 AND job_id=$4 AND worker_id=$5 AND task_kind='research-web' AND status='completed'
+        AND EXISTS(SELECT 1 FROM intelligence_task t WHERE t.id=$3 AND t.owner_user_id=$2 AND t.status='running' AND t.attempts=$7 AND t.lease_until>now())`,
+      [leadRunId,task.ownerUserId,task.id,jobId,route.leadWorkerId,JSON.stringify(finalCoverage),task.attempts]);
+    if(saved.rowCount!==1)throw new Error('RESEARCH_COVERAGE_MANIFEST_NOT_SAVED');
+  }
+  // Do not overwrite an original invocation with an audit of a recovery-time
+  // dataset. A replay publishes a conservative, explicitly unverified audit.
+  await appendJobEvent({ownerUserId:task.ownerUserId,jobId,workerId:route.leadWorkerId,eventType:'job.research.coverage',
+    title:'Deterministic structured evidence assessment',summary:`${coverageVerification.counts.verified} verified · ${coverageVerification.counts.partial} partial · ${coverageVerification.counts.unverified} unverified · ${coverageVerification.counts.conflicting} conflicting · ${coverageVerification.counts.unavailable} unavailable${replayedSynthesis?' · recovered synthesis not reverified':''}`,
+    status:'RUNNING',eventId:`evt_research_coverage_${task.id}`});
   await addAssistantMessage(task.ownerUserId, jobConversationId, answer, { name: lead?.name ?? 'Crypto Researcher', role: 'Lead Worker' }, jobId, `msg_job_result_${task.id}`);
   if (context.conversationId !== jobConversationId) {
     await addAssistantMessage(task.ownerUserId, context.conversationId, `**${decision.title || 'Research complete'}**\n\n${answer}`, undefined, jobId, `msg_origin_result_${task.id}`);
@@ -1157,7 +1185,7 @@ ${coverageInstructions}`;
   }else{
     await updateJobRuntime(task.ownerUserId, jobId, { status: 'COMPLETED', currentStage: 'Research complete' });
   }
-  await appendJobEvent({ ownerUserId: task.ownerUserId, jobId, workerId: route.leadWorkerId, eventType: 'job.completed', title: decision.title || 'Research completed', summary: `${requirements.length}/${requirements.length} research requirement${requirements.length === 1 ? '' : 's'} addressed · ${leadSources.length} lead source${leadSources.length === 1 ? '' : 's'} preserved${collaboration ? ` · ${collaboration.completed} specialist run(s), ${collaboration.skipped} skipped, ${collaboration.failed} unavailable` : ''}`, status: 'COMPLETED', eventId: `evt_job_completed_${task.id}` });
+  await appendJobEvent({ ownerUserId: task.ownerUserId, jobId, workerId: route.leadWorkerId, eventType: 'job.completed', title: decision.title || 'Research completed', summary: `${requirements.length} research requirement${requirements.length === 1 ? '' : 's'} assessed · ${coverageVerification.counts.verified} deterministically verified · ${leadSources.length} lead source${leadSources.length === 1 ? '' : 's'} preserved${collaboration ? ` · ${collaboration.completed} specialist run(s), ${collaboration.skipped} skipped, ${collaboration.failed} unavailable` : ''}`, status: 'COMPLETED', eventId: `evt_job_completed_${task.id}` });
   await getDatabasePool().query(`UPDATE user_worker SET status='standby',current_job_id=NULL,current_focus=NULL,updated_at=now() WHERE owner_user_id=$1 AND id=$2 AND status NOT IN ('paused','removed','blocked','limited')`, [task.ownerUserId, route.leadWorkerId]);
 }
 

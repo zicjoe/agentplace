@@ -104,7 +104,7 @@ export function researchPlanDiagnostics(plan: ResearchExecutionPlan, requirement
     });
     return { ...step, evidenceIds: rows.map(row => row.id), observations, observationStatus };
   });
-  return { ...plan, steps, requirementAssociationPolicy: CAPABILITY_FIRST_POLICY, nonLiveCapabilities: [...nonLiveCapabilities], requirements: requirements.map(requirement => requirementAssociation(requirement, steps)) };
+  return { ...plan, steps, requirementAssociationPolicy: REQUIREMENT_ASSOCIATION_POLICY, nonLiveCapabilities: [...nonLiveCapabilities], requirements: requirements.map(requirement => requirementAssociation(requirement, steps)) };
 }
 
 export function researchPlanGapNote(plan: ResearchExecutionPlan): string {
@@ -115,10 +115,12 @@ export function researchPlanGapNote(plan: ResearchExecutionPlan): string {
 
 
 export const CAPABILITY_FIRST_POLICY = 'm17-r4e-v1';
+export const REQUIREMENT_ASSOCIATION_POLICY = 'm17-r4g-v1';
 export type ResearchRequirementInput = {id:string;text:string};
 
 const families: readonly {key:string;pattern:RegExp;capabilities:readonly string[]}[] = [
-  {key:'yield',pattern:/\b(?:apy|apr|yield[s]?|supply rate[s]?|lending rate[s]?|interest rate[s]?|base[ -]+(?:rate[s]?|reward[s]?)|earnings|returns|incentives)\b/i,capabilities:['protocol.yield.read','lending.market.read','lending.yield.read']},
+  {key:'perps',pattern:/\b(?:perps|perpetuals?|perpetual[- ]futures|perpetual[- ]swaps)\b/i,capabilities:['perps.market.resolve','perps.market.read','perps.funding.read','perps.openinterest.read','perps.liquidity.read','perps.fees.read','perps.margin.calculate','perps.liquidation.calculate','perps.pnl.calculate','perps.risk.assess']},
+  {key:'yield',pattern:/\b(?:apy|apr|yield[s]?|supply rate[s]?|lending rate[s]?|interest rate[s]?|base[ -]+(?:rate[s]?|reward[s]?)|earnings|returns|incentives?)\b/i,capabilities:['protocol.yield.read','lending.market.read','lending.yield.read']},
   {key:'market',pattern:/\b(?:market exists|market existence|supply market[s]?|lending market[s]?|eligible market[s]?|native usdc|bridged variants?)\b/i,capabilities:['lending.market.read','protocol.yield.read','token.identity.resolve']},
   {key:'withdrawal',pattern:/\b(?:withdraw\w*|utilization|utilisation|borrowed assets|supplied assets|available liquidity)\b/i,capabilities:['lending.market.read','lending.liquidity.read','protocol.yield.read']},
   {key:'dex',pattern:/\b(?:dex|uniswap|liquidity provid\w*|pool[s]?|fee tier[s]?|trading fees|impermanent loss|concentrated.liquidity)\b/i,capabilities:['protocol.dex.metrics.read','protocol.yield.read','token.liquidity.analyze']},
@@ -132,17 +134,30 @@ function mentions(text:string,value:string):boolean {
   const safe=value.trim().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
   return !!safe&&new RegExp(`(?:^|[^a-z0-9])${safe}(?=$|[^a-z0-9])`,'i').test(text);
 }
+/** Base is an overloaded financial word. Require positive chain syntax,
+ * not a bare lexical hit. Uncertain scope stays broad, never silently narrows.
+ * Other names retain the existing advisory matching behavior. */
+export function explicitRequirementNetworks(text:string,steps:readonly ResearchPlanStep[]):string[] {
+  const known=[...new Set(steps.flatMap(s=>s.subject.network?[s.subject.network]:[]))];
+  const other=known.filter(n=>n.toLowerCase()!=='base').map(n=>n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|');
+  const financial=/\bbase(?:[ -]+(?:supply|borrow(?:ing)?|lending|deposit|interest|incentive|reward|gross|net|variable|annual|trading)){0,3}[ -]+(?:apy[s]?|apr[s]?|yield[s]?|rate[s]?|return[s]?|reward[s]?|fee[s]?|interest)\b/gi;
+  const networkText=text.replace(financial,' ');
+  const baseScope=/\b(?:on|across|within|onto|from|to|in)\s+(?:the\s+)?base\b|\bbase\s+(?:chain|network|blockchain|mainnet|deployment|markets?)\b|\bbase['’]s\b/i.test(networkText)
+    || (!!other&&new RegExp(`\\b(?:base\\s*(?:,|and|or|/)\\s*(?:${other})|(?:${other})\\s*(?:,|and|or|/)\\s*base)\\b`,'i').test(networkText));
+  return known.filter(n=>n.toLowerCase()==='base'?baseScope:mentions(networkText,n));
+}
 export function requirementAssociation(requirement:ResearchRequirementInput,steps:readonly ResearchPlanStep[]) {
   const text=requirement.text;
   // Do not promote a metric merely because the user expressly forbade substituting it.
   const positive=text.split(/\b(?:do not substitute|never substitute|not substitute|rather than substituting)\b/i)[0]??text;
-  const matched=families.filter(f=>f.pattern.test(positive));
-  const capabilities=[...new Set(matched.flatMap(f=>f.capabilities))];
   const namedProtocols=[...new Set(steps.filter(s=>s.subject.kind==='protocol'&&mentions(positive,s.subject.query)).map(s=>s.subject.query))];
-  // "base yield/APY/rate" refers to financial yield, not the Base chain.
-  // Remove only financial phrases, preserving explicit "on Base" elsewhere.
-  const networkText=positive.replace(/\bbase[ -]+(?:yield[s]?|apy[s]?|apr[s]?|interest(?: rate[s]?)?|rate[s]?|return[s]?|reward[s]?|fee[s]?)\b/gi,' ');
-  const namedNetworks=[...new Set(steps.flatMap(s=>s.subject.network&&mentions(networkText,s.subject.network)?[s.subject.network]:[]))];
+  const detected=families.filter(f=>f.pattern.test(positive));
+  // A standalone perpetuals requirement is not a lending or DEX requirement.
+  // Future perps capability IDs are discovery hints only, not live routes.
+  const matched=detected.some(f=>f.key==='perps')&&!namedProtocols.length
+    ?detected.filter(f=>f.key==='perps'):detected;
+  const capabilities=[...new Set(matched.flatMap(f=>f.capabilities))];
+  const namedNetworks=explicitRequirementNetworks(positive,steps);
   const candidateSteps=steps.filter(s=>capabilities.includes(s.capabilityId)&&(!namedProtocols.length||s.subject.kind!=='protocol'||namedProtocols.includes(s.subject.query))&&(!namedNetworks.length||!!s.subject.network&&namedNetworks.includes(s.subject.network)));
   // Unknown vocabulary remains advisory; never treat an unmatched requirement as satisfied.
   const fallback=matched.length?[]:steps.filter(s=>mentions(positive,s.subject.query));
@@ -152,7 +167,7 @@ export function requirementAssociation(requirement:ResearchRequirementInput,step
 
 export function evidencePriorities(requirements:readonly ResearchRequirementInput[],plan:ResearchExecutionPlan):string[] {
   const matches=requirements.flatMap(r=>requirementAssociation(r,plan.steps).families);
-  const primary=['yield','market','withdrawal','dex','price','stablecoin','wallet','tvl','risk'];
+  const primary=['perps','yield','market','withdrawal','dex','price','stablecoin','wallet','tvl','risk'];
   return [...new Set(primary.filter(k=>matches.includes(k)).flatMap(k=>families.find(f=>f.key===k)?.capabilities??[]))];
 }
 

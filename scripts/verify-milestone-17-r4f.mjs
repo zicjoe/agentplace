@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 const requireAll=(path,values)=>{const source=readFileSync(path,'utf8');for(const value of values)if(!source.includes(value))throw Error(`R4-F missing ${value} in ${path}`);};
 requireAll('packages/router/src/selectiveCollaboration.ts',['m17-r4f-v1','overlapping_registered_capabilities','distinct_primary_expertise','protected_team','agentplace-original']);
 requireAll('packages/router/src/index.ts',['selectAutomaticSpecialists','enabled:requestedSelective&&!versionMismatch','!args.forcedLeadWorkerId&&!args.forcedSupportingWorkerIds','JSON.stringify(diagnosticCandidates)','team.supportingWorkerIds=selective.supportingWorkerIds']);
-requireAll('packages/intelligence/src/researchPlan.ts',['const networkText=positive.replace','mentions(networkText,s.subject.network)']);
+requireAll('packages/intelligence/src/researchPlan.ts',['explicitRequirementNetworks(positive,steps)','const networkText=text.replace(financial' ]);
 requireAll('apps/worker/src/collaborationPlan.ts',['assignSpecialistRequirements','full_specialty_review','distinct_requirements','overlap_review']);
 requireAll('apps/worker/src/index.ts',['JOB_TEAM_CHANGED_ON_RECOVERY','workerVersionOverrides: selectedVersionOverrides','collaborationSelection:','collaborationAssignment:','requirements:scopedRequirements','actualSpecialistSteps','remainingModelCalls(task.id))<=1','specialistReports:collaboration.handoff','Do not reproduce private creator methodology']);
 requireAll('scripts/collaboration-acceptance-report.sql',['BEGIN READ ONLY','collaborationSelection','collaborationAssignment','owner_user_id=i.owner_user_id','COMMIT']);

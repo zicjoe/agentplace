@@ -1,3 +1,9 @@
+# M17-R4-G review candidate — Deterministic coverage verification
+
+- Conservative task-scoped structured requirement audit, narrow deterministic TVL rendering, arithmetic checks, source dependence and specialist execution attribution.
+- Fix Base supply APY scope regression; separate perpetuals requirements from unrelated lending evidence.
+- Persist coverage diagnostics before publication; preserve recovery history and extend owner-scoped exporter. No new migration, dependency or authority changes.
+
 # M17-R4-F review candidate — Selective Worker collaboration
 
 - Conservative automatic-team overlap reduction before Job creation using version-scoped capability, primary and declared domain expertise; protect explicit and creator/community teams, pin selective releases, preserve recovered Job teams.

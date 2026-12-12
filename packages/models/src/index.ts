@@ -38,6 +38,8 @@ export interface ResearchSource { url: string; title: string; }
 export interface ResearchResult {
   answer: string;
   sources: ResearchSource[];
+  webSearchCalls?: number;
+  webSearchCountBasis?: 'provider_reported'|'observed_output_items';
 }
 
 export class ModelGatewayError extends Error {
@@ -596,7 +598,10 @@ export async function researchWithWeb(args:{provider?:ModelProviderPreference;mo
   if(!answer) throw new ModelGatewayError('empty_research_output','Research provider returned no answer.');
   const found=new Map<string,string>(); collectSources(payload,found);
   const sources=[...found.entries()].slice(0,24).map(([url,title])=>({url,title}));
-  return {provider,model,value:{answer,sources},usage:usageFrom(provider,payload),latencyMs:Date.now()-started,inputHash};
+  const searchUsage=invocationUsage(provider,payload,true);
+  const searchBasis=searchUsage.webSearchCountBasis;
+  const searchCalls=count(searchUsage.webSearchCalls);
+  return {provider,model,value:{answer,sources,...(searchCalls!==undefined&&(searchBasis==='provider_reported'||searchBasis==='observed_output_items')?{webSearchCalls:searchCalls,webSearchCountBasis:searchBasis}:{})},usage:usageFrom(provider,payload),latencyMs:Date.now()-started,inputHash};
   });
 }
 
