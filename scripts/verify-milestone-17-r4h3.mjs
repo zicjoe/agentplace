@@ -1,0 +1,11 @@
+import {spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const r=spawnSync(process.execPath,['--disable-warning=ExperimentalWarning','--experimental-strip-types','benchmarks/run.mjs'],{encoding:'utf8'});
+assert.equal(r.status,0,r.stdout+r.stderr);
+const report=JSON.parse(r.stdout);assert.equal(report.correctnessGate,'passed');assert.equal(report.paidProviderRequests,0);assert.equal(report.suiteRevision,'m17-r4h.3-v1');
+const gate=report.results.find(x=>x.id==='worker-specific-evidence-projection');assert.equal(gate.status,'passed');assert.equal(gate.metrics.relevantRecordsRetained,gate.metrics.selectedSpecialistRecords);assert.ok(gate.metrics.specialistReductionPercent>0);assert.equal(gate.metrics.fullReviewReductionPercent,0);
+assert.equal(report.recordedBaselines.cases['r4h2-b'].metrics.scopedObligations,28);
+const p=JSON.parse(readFileSync('package.json','utf8'));assert.ok(p.scripts.check.includes('pnpm verify:milestone-17-r4h3'));
+assert.ok(readFileSync('scripts/agentplace-production-diagnostics.sql','utf8').includes('specialistEvidenceProjection'));
+console.log(`PASS: M17-R4-H.3 ${report.passed}/${report.total} offline gates, assigned-scope evidence projection, protected full context, and unchanged lead evidence.`);

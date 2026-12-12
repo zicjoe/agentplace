@@ -8,6 +8,7 @@ import {buildIntelligenceEvidencePacket as packet} from '../packages/intelligenc
 import {verifyResearchCoverage as verify, renderVerifiedResearch as render} from '../packages/intelligence/src/coverageVerification.ts';
 import {readPublicSnapshot, resolveScopedProtocolSnapshot} from '../packages/intelligence/src/publicSnapshots.ts';
 import {selectAutomaticSpecialists, plainAutomaticResearch} from '../packages/router/src/selectiveCollaboration.ts';
+import {specialistFixture} from './specialist-projection-fixture.mjs';
 import {buildCollaborationPlan} from '../apps/worker/src/collaborationPlan.ts';
 
 // Standalone CLI only. Never dispatch network requests, regardless of local credentials.
@@ -50,6 +51,17 @@ await gate('requirement-context-optimization','recorded_planner_same_fixture_off
   assert.ok(user+system<old.combinedCharacters);
   return {baselineRequirementRows:old.requirementRows,requirementRows:c.requirements.length,representedObligations:c.diagnostics.scopedObligationCount,mergedPlannerRows:c.contextOptimization.mergeDecisions.length,baselineUserRequirementCharacters:old.userRequirementCharacters,userRequirementCharacters:user,baselineSystemCoverageInstructionCharacters:old.systemCoverageInstructionCharacters,systemCoverageInstructionCharacters:system,baselineCombinedCharacters:old.combinedCharacters,combinedCharacters:user+system,reductionPercent:Math.round((1-(user+system)/old.combinedCharacters)*10000)/100,measurementScope:'requirement_and_coverage_components_only'};
 });
+await gate('worker-specific-evidence-projection','synthetic_same_evidence_assignment_fixture',()=>{
+  const f=specialistFixture(),before=f.input.sharedPacket,p=f.project();
+  assert.equal(f.assignment.mode,'distinct_requirements');assert.deepEqual(f.assignment.requirementIds,['R1']);
+  assert.equal(p.diagnostics.mode,'assigned_scope_projection');
+  const kept=f.input.evidence.filter(e=>e.subjectKind!=='protocol'||(e.subjectQuery==='Aave'&&e.network==='arbitrum'));
+  for(const e of kept)assert.ok(p.packet.diagnostics.includedEvidenceIds.includes(e.id));
+  assert.equal(p.diagnostics.relevantBudgetOmissions,0);assert.equal(f.project({assignmentMode:'full_specialty_review'}).packet,before);assert.equal(f.project({enabled:false}).packet,before);
+  assert.ok(p.diagnostics.suppliedEvidenceCharacters<before.prompt.length);
+  const baselineTeam=before.prompt.length*2,projectedTeam=before.prompt.length+p.diagnostics.suppliedEvidenceCharacters;
+  return {sharedRecords:f.input.evidence.length,selectedSpecialistRecords:p.diagnostics.selectedRecords,excludedRecords:p.diagnostics.excludedRecords,relevantRecordsRetained:kept.length,baselineSpecialistEvidenceCharacters:before.prompt.length,projectedSpecialistPacketCharacters:p.packet.prompt.length,scopeNoticeCharacters:p.diagnostics.scopeNoticeCharacters,suppliedSpecialistEvidenceCharacters:p.diagnostics.suppliedEvidenceCharacters,specialistReductionPercent:Math.round((1-p.diagnostics.suppliedEvidenceCharacters/before.prompt.length)*10000)/100,baselineLeadAndSpecialistEvidenceCharacters:baselineTeam,projectedLeadAndSpecialistEvidenceCharacters:projectedTeam,combinedEvidenceReductionPercent:Math.round((1-projectedTeam/baselineTeam)*10000)/100,fullReviewReductionPercent:0,measurementScope:'evidence_packet_and_scope_notice_only'};
+});
 const passed=results.filter(r=>r.status==='passed').length;
-console.log(JSON.stringify({schemaVersion:1,policyVersion:'m17-r4h.1-v1',mode:'offline',paidProviderRequests:0,correctnessGate:passed===results.length?'passed':'failed',passed,total:results.length,results,recordedBaselines:baseline,limitations:['Fixtures run selected pure production modules, not the full Worker/database orchestration.','Reconstructed evidence is not original raw provider data.','No model answer quality or production economic conclusions are established.']},null,2));
+console.log(JSON.stringify({schemaVersion:1,policyVersion:'m17-r4h.1-v1',suiteRevision:'m17-r4h.3-v1',mode:'offline',paidProviderRequests:0,correctnessGate:passed===results.length?'passed':'failed',passed,total:results.length,results,recordedBaselines:baseline,limitations:['Fixtures run selected pure production modules, not the full Worker/database orchestration.','Reconstructed evidence is not original raw provider data.','No model answer quality or production economic conclusions are established.']},null,2));
 if(passed!==results.length)process.exitCode=1;

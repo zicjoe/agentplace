@@ -5,7 +5,7 @@ const files={
   'packages/intelligence/src/index.ts':['verifyResearchCoverage','renderVerifiedResearch'],
   'apps/worker/src/index.ts':['verifyResearchCoverage({taskId:task.id,jobId','renderVerifiedResearch(coveredAnswer,requirements,coverageVerification)','researchCoverageVerification','reportContentHash','RESEARCH_COVERAGE_MANIFEST_NOT_SAVED','t.attempts=$7 AND t.lease_until>now()'],
   'packages/models/src/index.ts':['webSearchCountBasis','invocationUsage(provider,payload,true)'],
-  'scripts/agentplace-production-diagnostics.sql':['researchCoverageVerification','agentplace-production-research-diagnostics-r4g'],
+  'scripts/agentplace-production-diagnostics.sql':['researchCoverageVerification','agentplace-production-research-diagnostics-r4'],
   'docs/MILESTONE-17-R4G-COVERAGE-VERIFICATION.md':['structured evidence','No migration','R4-H'],
   'package.json':['pnpm verify:milestone-17-r4g'],
 };

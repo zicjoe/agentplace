@@ -1,3 +1,8 @@
+# M17-R4-H.3 review candidate — Worker-specific evidence projection
+
+- Apply bounded scope-specific evidence packets to eligible distinct automatic specialist assignments only; preserve full shared context for protected, broad, unclear and recovered work. Preserve relevant observations, dependencies, fields and explicit gaps; no change to lead evidence or authority.
+- Add controlled projection benchmark, safety regressions, recorded H.2 production baseline and owner-scoped diagnostics. No migration, dependency, environment or additional paid operation.
+
 # M17-R4-H.2 review candidate — Requirement and context optimization
 
 - Merge recognized repeated lending obligations with explicit qualifier preservation, preserve unknown wording and scope gaps, correct protocol/Base slash association.

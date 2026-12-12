@@ -1,4 +1,4 @@
--- AgentPlace R4-G.1 / H.1 / H.2 operator export for psql. No writes or model calls.
+-- AgentPlace R4-H.3 operator export for psql. No writes or model calls.
 -- Required: \set owner_id '<your owner_user_id>'
 -- Optional: \set search 'Aave' (or conversation/task/Job ID; '' = latest)
 -- Optional: \set max_tasks 3 (clamped to 1..20)
@@ -96,7 +96,7 @@ WITH task_matches AS (
                             'researchExecutionPlan','researchEvidencePacket','researchPromptCharacters',
                             'capabilityFirstExecution','structuredIntelligenceEvidence',
                             'selectedCapabilityRoutes','unavailableRequestedCapabilities',
-                            'collaborationSelection','collaborationAssignment','researchCoverageVerification'
+                            'collaborationSelection','collaborationAssignment','specialistEvidenceProjection','researchCoverageVerification'
                         )
                     ), '{}'::jsonb)
                 ) ORDER BY r.created_at, r.id)
@@ -126,7 +126,7 @@ WITH task_matches AS (
     FROM recent_tasks t
 )
 SELECT jsonb_pretty(jsonb_build_object(
-    'report', 'agentplace-production-research-diagnostics-r4g1',
+    'report', 'agentplace-production-research-diagnostics-r4h3',
     'compatibility_migration_applied', EXISTS(SELECT 1 FROM schema_migration WHERE filename='0032_first_party_research_compatibility.sql'),
     'first_party_worker_compatibility', COALESCE((SELECT jsonb_agg(jsonb_build_object(
         'worker_id', d.id, 'name', d.name, 'version_id', v.id, 'version', v.version,

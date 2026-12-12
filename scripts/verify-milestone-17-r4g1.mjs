@@ -4,7 +4,7 @@ const contracts={
   'apps/worker/src/index.ts':['requirementInputDiagnostics:normalizedRequirements.diagnostics','requirementCompleteness:requirementContract.diagnostics','requirementContract.note,planningGaps','establishedSnapshot=initialCoverage.facts[0]','Requirement planning limitation','original request was not independently established'],
   'packages/intelligence/src/researchPlan.ts':['conditionalDisclosure','requirement.appliesTo','requirements_outside_tvl_policy'],
   'packages/intelligence/src/coverageVerification.ts':['m17-r4g.1-v1','scopeAssessments','scopedObligationCounts','independentOfReportEligibility:true','verified_provider_snapshot','args.allowExactTvl&&args.leadWebSearchCalls===0'],
-  'scripts/agentplace-production-diagnostics.sql':['requirementCompleteness','requirementInputDiagnostics','agentplace-production-research-diagnostics-r4g1'],
+  'scripts/agentplace-production-diagnostics.sql':['requirementCompleteness','requirementInputDiagnostics','agentplace-production-research-diagnostics-r4'],
   'docs/MILESTONE-17-R4G1-REQUIREMENT-COMPLETENESS.md':['28 scoped obligations','No migration','R4-H'],
   'package.json':['pnpm verify:milestone-17-r4g1'],
 };

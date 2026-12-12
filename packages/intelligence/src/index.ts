@@ -1,3 +1,4 @@
+export { projectSpecialistEvidence, SPECIALIST_PROJECTION_POLICY, type SpecialistProjectionDiagnostics } from './specialistProjection.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { buildResearchExecutionPlan } from './researchPlan.js';
 export { buildResearchExecutionPlan, researchPlanDiagnostics, researchPlanGapNote, evidencePriorities, assessCapabilityFirst } from './researchPlan.js';
