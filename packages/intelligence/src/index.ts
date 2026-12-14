@@ -1,3 +1,6 @@
+export { assetRegistry, resolveCanonicalAsset, canonicalAssetEvidence, ASSET_IDENTITY_POLICY, ASSET_REGISTRY_VERSION, ASSET_REGISTRY_HASH } from './assetIdentity.js';
+export { verifyCanonicalAsset } from './assetVerification.js';
+import { resolveCanonicalAsset, canonicalAssetEvidence, canonicalAssetProviderScope, matchesCanonicalYieldPool, canonicalYieldPoolAssetId } from './assetIdentity.js';
 export { deploymentRegistry, resolveProtocolDeployment, protocolDeploymentEvidence, PROTOCOL_IDENTITY_POLICY, PROTOCOL_REGISTRY_VERSION } from './protocolIdentity.js';
 export { verifyProtocolDeployment, configuredDeploymentRpc } from './deploymentVerification.js';
 import { protocolDeploymentEvidence, protocolDeploymentDispatchBlocker } from './protocolIdentity.js';
@@ -165,8 +168,13 @@ function bindWalletSubjectFromPriorEvidence(subject:IntelligenceSubject, prior:r
   return {...subject,address:match.address,...(!subject.network?.trim()&&match.network?{network:match.network}:{})};
 }
 
-async function resolveToken(subject:IntelligenceSubject):Promise<ResolvedToken|null> {
+async function resolveToken(subject:IntelligenceSubject,useCanonicalRegistry=true):Promise<ResolvedToken|null> {
   const query=subject.query.trim(); const requested=normalizedNetwork(subject.network);
+  const canonical=resolveCanonicalAsset(query,subject.network,subject.address);
+  if(useCanonicalRegistry&&canonical.recognized){
+    const a=canonical.selected;
+    return a?{query,network:a.network,address:subject.address?.trim()||a.address,symbol:a.symbol,sourceUrl:a.documentationSources[0]!.url}:null;
+  }
   // An explicit user's address is authoritative only for the requested asset;
   // conflicting named-token identity is blocked before any provider is called.
   if(pinnedTokenConflict(query,requested,subject.address)) return null;
@@ -209,10 +217,13 @@ async function dexScreener(invocation:IntelligenceInvocation, subject:Intelligen
   const url=`https://api.dexscreener.com/token-pairs/v1/${encodeURIComponent(dexscreenerNetwork(resolved.network))}/${encodeURIComponent(resolved.address)}`;
   if(readCache.has(`dexscreener:${url}`)) currentProviderRequestLedger()?.recordReuse('dexscreener');
   const payload=await singleFlight(readCache,`dexscreener:${url}`,()=>dexScreenerJson(url));
+  const canonical=resolveCanonicalAsset(subject.query,subject.network,subject.address).selected;
   const rows=array(payload).map(object)
-    .filter((row)=>[object(row.baseToken),object(row.quoteToken)].some((token)=>string(token.address)?.toLowerCase()===resolved.address.toLowerCase()))
+    .filter((row)=>canonical
+      ? string(row.chainId)===dexscreenerNetwork(canonical.network)&&string(object(row.baseToken).address)?.toLowerCase()===canonical.address.toLowerCase()
+      : [object(row.baseToken),object(row.quoteToken)].some((token)=>string(token.address)?.toLowerCase()===resolved.address.toLowerCase()))
     .sort((a,b)=>(number(object(b.liquidity).usd)??0)-(number(object(a.liquidity).usd)??0));
-  const top=rows[0]; if(!top) return makeEvidence(base,{status:'unavailable',summary:'DEX Screener returned no pools containing the resolved token mint.',sourceUrl:resolved.sourceUrl??url});
+  const top=rows[0]; if(!top) return makeEvidence(base,{status:'unavailable',summary:canonical?'No exact-chain base-token DEX observation was returned; quote-side price was not substituted.':'DEX Screener returned no pools containing the resolved token mint.',sourceUrl:resolved.sourceUrl??url});
   const liquidity=number(object(top.liquidity).usd); const volume24h=number(object(top.volume).h24); const price=number(top.priceUsd); const marketCap=number(top.marketCap); const fdv=number(top.fdv);
   const matchedToken=[object(top.baseToken),object(top.quoteToken)].find((token)=>string(token.address)?.toLowerCase()===resolved.address.toLowerCase())!;
   const snapshotFingerprint=createHash('sha256').update(`dexscreener:${url}:${JSON.stringify(payload)}`).digest('hex');
@@ -264,7 +275,9 @@ async function defillama(invocation:IntelligenceInvocation, subject:Intelligence
   if(invocation.capabilityId==='protocol.yield.read') {
     const snap=await snapshot('yields'); const payload=object(snap.payload); const q=subject.query.toLowerCase();
     const network=normalizedNetwork(subject.network);
+    const canonical=subject.kind==='token'||subject.kind==='stablecoin'?resolveCanonicalAsset(subject.query,subject.network,subject.address).selected:null;
     const pools=array(payload.data).map(object).filter((p)=>{
+      if(canonical)return matchesCanonicalYieldPool(canonical,{network:string(p.chain)??'',underlyingTokens:array(p.underlyingTokens)});
       if(network&&normalizedNetwork(string(p.chain))!==network)return false;
       const project=string(p.project)?.toLowerCase()??'';
       const symbol=string(p.symbol)?.toLowerCase()??'';
@@ -273,11 +286,14 @@ async function defillama(invocation:IntelligenceInvocation, subject:Intelligence
     }).sort((a,b)=>(number(b.tvlUsd)??0)-(number(a.tvlUsd)??0)).slice(0,10)
       .map(p=>({pool:string(p.pool)??null,project:string(p.project)??null,chain:string(p.chain)??null,symbol:string(p.symbol)??null,
         tvlUsd:number(p.tvlUsd)??null,apy:number(p.apy)??null,apyBase:number(p.apyBase)??null,apyReward:number(p.apyReward)??null,
-        underlyingTokens:array(p.underlyingTokens).filter(v=>typeof v==='string').slice(0,8)}));
-    return makeEvidence(base,{status:pools.length?'partial':'unavailable',summary:pools.length?`DefiLlama returned ${pools.length} subject-matched yield pools. Exact lending market, asset and activity still require confirmation.`:'No matching DefiLlama yield pools were found.',data:{pools,requestParameters:{endpoint:publicDatasetUrls.yields,subject:subject.query,network:network||null},snapshotFingerprint:snap.fingerprint},observedAt:snap.retrievedAt,sourceUrl:'https://defillama.com/yields',limitations:['Displayed APY may include incentives and can change quickly; it is not a guarantee of return.','Pool matches are subject-scoped observations, not verified lending-market availability or available withdrawal liquidity.']});
+        underlyingTokens:array(p.underlyingTokens).filter(v=>typeof v==='string').slice(0,8),canonicalUnderlyingAssetId:canonicalYieldPoolAssetId(string(p.chain)??'',array(p.underlyingTokens))}));
+    return makeEvidence(base,{status:pools.length?'partial':'unavailable',summary:pools.length?`DefiLlama returned ${pools.length} subject-matched yield pools. Exact lending market, asset and activity still require confirmation.`:'No matching DefiLlama yield pools were found.',data:{pools,requestParameters:{endpoint:publicDatasetUrls.yields,subject:subject.query,network:network||null},snapshotFingerprint:snap.fingerprint},observedAt:snap.retrievedAt,sourceUrl:'https://defillama.com/yields',limitations:['Displayed APY may include incentives and can change quickly; it is not a guarantee of return.','Pool matches are subject-scoped observations, not verified lending-market availability or available withdrawal liquidity. A canonicalUnderlyingAssetId is only a single-underlying contract match on the reported chain, not proof of market or reserve identity.']});
   }
-  const snap=await snapshot('stablecoins'); const payload=object(snap.payload); const q=subject.query.toLowerCase();
-  const assets=array(payload.peggedAssets).map(object); const row=assets.find((p)=>string(p.symbol)?.toLowerCase()===q)||assets.find((p)=>string(p.name)?.toLowerCase()===q)||assets.find((p)=>string(p.name)?.toLowerCase().includes(q));
+  const canonical=resolveCanonicalAsset(subject.query,subject.network,subject.address).selected;
+  if(canonical?.representation==='bridged')return makeEvidence(base,{status:'unavailable',summary:'DeFiLlama family aggregate cannot establish this bridged contract measurement.',limitations:['No issuer-native or family aggregate was substituted for a bridged representation.']});
+  const snap=await snapshot('stablecoins'); const payload=object(snap.payload); const q=(canonical?.symbol??subject.query).toLowerCase();
+  const assets=array(payload.peggedAssets).map(object); const exact=assets.filter((p)=>string(p.symbol)?.toLowerCase()===q);
+  const row=canonical?(exact.length===1?exact[0]:undefined):exact[0]||assets.find((p)=>string(p.name)?.toLowerCase()===q)||assets.find((p)=>string(p.name)?.toLowerCase().includes(q));
   return makeEvidence(base,{status:row?(subject.network?'partial':'verified'):'unavailable',summary:row?`DefiLlama stablecoin snapshot for ${string(row.symbol)??subject.query}.`:'DefiLlama could not resolve this stablecoin.',data:{...(row?jsonExcerpt(row):{}),requestParameters:{endpoint:publicDatasetUrls.stablecoins,subject:subject.query,network:subject.network??null},snapshotFingerprint:snap.fingerprint},observedAt:snap.retrievedAt,sourceUrl:'https://defillama.com/stablecoins',limitations:['Supply and peg data are provider-normalized observations, not an audit of reserves.','Global stablecoin snapshot does not independently establish the requested chain or native contract state.']});
 }
 
@@ -518,17 +534,19 @@ export async function collectRoutedIntelligenceWithFallback(args:{ownerUserId:st
   const readCache=new Map<string,Promise<unknown>>(); // one collection only; no cross-Job market staleness
   for(const subject of subjects) if(subject.kind==='token'||subject.kind==='stablecoin') {
     const identityMark=ledger.checkpoint();
+    const assetIdentity=canonicalAssetEvidence(subject.query,subject.network,subject.address);
     const resolved=await resolveToken(subject).catch(()=>null);
     resolution.set(`${subject.kind}:${subject.query}:${subject.network??''}:${subject.address??''}`,resolved);
-    if(resolved){
-      const pin=pinnedTokenFor(subject.query,resolved.network);
+    if(resolved||assetIdentity.recognized){
+      const pin=resolved?pinnedTokenFor(subject.query,resolved.network):undefined;
+      const reference=assetIdentity.status==='registry_resolved';
       const evidence=makeEvidence(evidenceBase({jobId:args.jobId,taskId:args.taskId,
         invocation:{capabilityId:'token.identity.resolve',implementationId:'agentplace-token-identity-v1',provider:'agentplace'},subject,resolved}),{
-        status:pin?.address===resolved.address?'verified':'partial',
-        summary:`Asset identity: ${subject.query} on ${resolved.network} is scoped to token ${resolved.address}.`,
-        data:{network:resolved.network,address:resolved.address,resolutionMethod:pin?.address===resolved.address?'pinned-reference':'explicit-address-or-unambiguous-search',requestTelemetry:ledger.since(identityMark)},
-        ...(resolved.sourceUrl?{sourceUrl:resolved.sourceUrl}:{}),
-        limitations:pin?.address===resolved.address?['This reference identifies the original token; market and wallet facts still require fresh provider data.']:['Search/explicit-address identity is not independently authenticated by AgentPlace.']
+        status:!resolved?'unavailable':reference?'verified':pin?.address===resolved.address?'verified':'partial',
+        summary:resolved?`Asset identity: ${subject.query} on ${resolved.network} is scoped to token ${resolved.address}.`:`Reference asset identity blocked: ${assetIdentity.reason}. No token-specific provider request was sent.`,
+        data:{network:resolved?.network??null,address:resolved?.address??null,resolutionMethod:reference?'canonical-registry':assetIdentity.recognized?'canonical-registry-blocked':pin?.address===resolved?.address?'pinned-reference':'explicit-address-or-unambiguous-search',...(assetIdentity.recognized?{assetIdentity}:{}),requestTelemetry:ledger.since(identityMark)},
+        ...(resolved?.sourceUrl?{sourceUrl:resolved.sourceUrl}:{}),
+        limitations:reference?['Registry identity only; metadata verification not performed. Provider measurements require their own scope and provenance.']:resolved&&pin?.address===resolved.address?['This reference identifies the original token; market and wallet facts still require fresh provider data.']:['Identity is not independently authenticated by AgentPlace.']
       });
       await persistIntelligenceEvidence(args.ownerUserId,evidence);
       out.push(evidence);
@@ -540,16 +558,18 @@ export async function collectRoutedIntelligenceWithFallback(args:{ownerUserId:st
       const rawSubject=step.subject;
       const subject=bindWalletSubjectFromPriorEvidence(rawSubject,out);
       const resolved=resolution.get(`${subject.kind}:${subject.query}:${subject.network??''}:${subject.address??''}`)??null;
+      const assetIdentity=(subject.kind==='token'||subject.kind==='stablecoin')?canonicalAssetEvidence(subject.query,subject.network,subject.address):null;
+      const assetBlocker=assetIdentity?.recognized&&assetIdentity.status!=='registry_resolved';
       const conflict=(subject.kind==='token'||subject.kind==='stablecoin')
         ? pinnedTokenConflict(subject.query,normalizedNetwork(subject.network),subject.address)
         : null;
-      if(conflict){
+      if(conflict||assetBlocker){
         // Do not attempt fallback providers with a conflicting mint: several
         // adapters otherwise use the user/LLM-supplied address as a fallback.
         const invocation=candidates[0];
         if(invocation){
           const evidence=makeEvidence(evidenceBase({jobId:args.jobId,taskId:args.taskId,invocation,subject}),{
-            status:'unavailable',summary:conflict,data:{identityResolution:{reason:'pinned_token_conflict',providerDispatch:'blocked'}},limitations:['Identity mismatch: provider request intentionally not sent.']
+            status:'unavailable',summary:conflict??`Canonical asset identity blocked: ${assetIdentity?.reason}.`,data:{identityResolution:{reason:assetBlocker?'canonical_asset_identity_blocked':'pinned_token_conflict',providerDispatch:'blocked'},...(assetIdentity?.recognized?{assetIdentity}:{}),requestTelemetry:{outboundAttempts:0,cacheReuses:0}},limitations:['Identity mismatch or ambiguity: provider request intentionally not sent.']
           });
           await persistIntelligenceEvidence(args.ownerUserId,evidence);
           out.push(evidence);
@@ -578,6 +598,11 @@ export async function collectRoutedIntelligenceWithFallback(args:{ownerUserId:st
           evidence=makeEvidence(base,{status:'error',summary:`${invocation.provider} intelligence request failed.`,
             data:{failure:classifyProviderFailure(error)},
             limitations:['Provider failure was preserved without recording provider response text or secret-bearing error messages.']});
+        }
+        if(assetIdentity?.status==='registry_resolved'){
+          const observationScope=canonicalAssetProviderScope(invocation.provider,capability);
+          const aggregate=invocation.provider==='coingecko'||invocation.provider==='defillama';
+          evidence={...evidence,status:aggregate&&evidence.status==='verified'?'partial':evidence.status,data:{...evidence.data,assetIdentity,assetObservationScope:observationScope},limitations:[...evidence.limitations,'Canonical contract identity does not establish provider measurement validity. '+(aggregate?'Provider aggregate or pool candidate is not an exact contract financial measurement.':'Provider request binding is not independent onchain verification.')]};
         }
         if(deploymentIdentity){
           evidence={...evidence,data:{...evidence.data,deploymentIdentity},limitations:[...evidence.limitations,'Deployment identity is registry context only; aggregate provider metrics do not establish deployment-level observations or onchain verification.']};
@@ -647,7 +672,9 @@ export async function readDeterministicMarketMetric(args: {
     ...(args.address?.trim() ? { address: args.address.trim() } : {}),
   };
   if (!subject.query) throw new Error('CONDITION_SUBJECT_REQUIRED');
-  const resolved = await resolveToken(subject);
+  // Existing persisted routine conditions are outside the R5-B research scope.
+  // Do not silently change their symbol-to-contract binding.
+  const resolved = await resolveToken(subject,false);
   if (!resolved) throw new Error('CONDITION_SUBJECT_UNRESOLVED');
   const url = `https://api.dexscreener.com/token-pairs/v1/${encodeURIComponent(dexscreenerNetwork(resolved.network))}/${encodeURIComponent(resolved.address)}`;
   const rows = array(await dexScreenerJson(url))

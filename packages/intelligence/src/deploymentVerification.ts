@@ -3,11 +3,11 @@ import { deploymentRegistry, PROTOCOL_IDENTITY_POLICY, PROTOCOL_REGISTRY_HASH, P
 
 export type DeploymentReadMethod='eth_chainId'|'eth_getBlockByNumber'|'eth_getCode'|'eth_call';
 export type DeploymentRpc=(method:DeploymentReadMethod,params:unknown[])=>Promise<unknown>;
-const quantity=(v:unknown):v is string=>typeof v==='string'&&/^0x(?:0|[1-9a-f][0-9a-f]*)$/i.test(v)&&v.length<=66;
-const blockHash=(v:unknown):v is string=>typeof v==='string'&&/^0x[0-9a-f]{64}$/i.test(v);
-const code=(v:unknown):v is string=>typeof v==='string'&&v.length<=512_002&&/^0x(?:[0-9a-f]{2})+$/i.test(v)&&!/^0x(?:00)+$/i.test(v);
+export const quantity=(v:unknown):v is string=>typeof v==='string'&&/^0x(?:0|[1-9a-f][0-9a-f]*)$/i.test(v)&&v.length<=66;
+export const blockHash=(v:unknown):v is string=>typeof v==='string'&&/^0x[0-9a-f]{64}$/i.test(v);
+export const code=(v:unknown):v is string=>typeof v==='string'&&v.length<=512_002&&/^0x(?:[0-9a-f]{2})+$/i.test(v)&&!/^0x(?:00)+$/i.test(v);
 const abiAddress=(v:unknown)=>typeof v==='string'&&/^0x0{24}[0-9a-f]{40}$/i.test(v)?`0x${v.slice(-40)}`.toLowerCase():null;
-const object=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
+export const object=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const same=(a:string|null,b:string)=>a===b.toLowerCase();
 export const DEPLOYMENT_VERIFICATION_MAX_AGE_MS=120_000;
 export async function verifyProtocolDeployment(id:string,rpc:DeploymentRpc,now=()=>Date.now()){

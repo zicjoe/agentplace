@@ -30,7 +30,7 @@ export function pinnedTokenFor(query: string, network: string): PinnedTokenIdent
 export function pinnedTokenConflict(query: string, network: string, suppliedAddress?: string): string | null {
   const pinned = pinnedTokenFor(query, network);
   if (!pinned || !suppliedAddress?.trim()) return null;
-  if (pinned.address.toLowerCase() === suppliedAddress.trim().toLowerCase()) return null;
+  if (network==='solana'?pinned.address===suppliedAddress.trim():pinned.address.toLowerCase()===suppliedAddress.trim().toLowerCase()) return null;
   return `The supplied ${network} mint ${suppliedAddress.trim()} does not match the established ${pinned.symbol} identity ${pinned.address}. AgentPlace will not substitute another asset or send token-specific requests to providers until the intended mint is clarified.`;
 }
 
@@ -53,11 +53,11 @@ export function selectUnambiguousTokenCandidate(
   const target = query.trim().replace(/^\$/, '').toLowerCase();
   const exact = candidates.filter((candidate) =>
     (!requestedNetwork || candidate.network === requestedNetwork) &&
-    [candidate.address, candidate.symbol, candidate.name].some((value) => value?.toLowerCase() === target),
+    ([candidate.symbol, candidate.name].some((value) => value?.toLowerCase() === target) || (candidate.network==='solana'?candidate.address===query.trim():candidate.address.toLowerCase()===target)),
   );
   const unique = new Map<string, TokenSearchCandidate>();
   for (const candidate of exact) {
-    const key = `${candidate.network}:${candidate.address.toLowerCase()}`;
+    const key = `${candidate.network}:${candidate.network==='solana'?candidate.address:candidate.address.toLowerCase()}`;
     if (!unique.has(key)) unique.set(key, candidate);
   }
   return unique.size === 1 ? [...unique.values()][0]! : null;

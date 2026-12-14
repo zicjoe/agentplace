@@ -1,3 +1,14 @@
+# M17-R5-B source-reviewed review candidate — Documentation snapshot closure
+
+- Record the three operator-captured documentation timestamps and SHA-256 digests in asset registry `2026-12-14.2` after published source-context review. All eight pinned Compound artifact hashes and four deployment address checks agreed. Exact captured HTML bytes were not independently rehashed.
+- Owner live metadata smoke passed four assets (28 RPC calls, zero model calls) against registry .1; addresses, classification, verifier and authority remain unchanged. Runtime identity reports `snapshot_recorded`, not live metadata verification. Final local check and production integration pending.
+
+# M17-R5-B review candidate — Canonical token and asset identity
+
+- Add four CAIP-19-compatible USDC reference asset identities with native/bridged provenance, exact chain and contract guards, and pinned R5-A Compound configuration links. Documentation snapshot digests and live metadata remain pending.
+- Resolve reference assets before provider discovery in routed research, preserve legacy unknown-token discovery and routine-condition binding, and keep provider aggregates and pool candidates distinct from exact contract observations. Tighten Solana pin/candidate case matching. Persist identity and scope in existing evidence and Worker diagnostics.
+- Add opt-in read-only metadata smoke and proposal-only source capture, plus mocked actual-collector regression coverage. No new migration, dependency, credential, subscription or authority. Full local and production acceptance pending.
+
 # M17-R5-A source-pinned review candidate — Registry provenance closure
 
 - Incorporate operator-reviewed immutable source revisions and ten artifact hashes; registry version `2026-12-14.2`. No deployment addresses, identities, verifier behaviour or authority changed. All six reference deployments passed the operator live read-only smoke against the prior registry version. Production integration remains pending.
