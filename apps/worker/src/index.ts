@@ -1072,6 +1072,7 @@ async function executeResearch(
       const audit={policyVersion:DETERMINISTIC_FAST_PATH_POLICY,taskId:task.id,routeId:route.id,jobId,conversationId:context.conversationId,workerId:route.leadWorkerId,workerVersionId:leadAssignment.workerVersionId,
         deterministicFastPath:{...fastPath.diagnostics,contextChecks:fastPathContextChecks},canonicalTvlPlanning:decision.canonicalTvlPlanning,canonicalTvlIntent:decision.canonicalTvlIntent,requirementCompleteness:requirementContract.diagnostics,researchRequirements:requirements,
         researchExecutionPlan:executionDiagnostics,researchEvidencePacket:evidencePacket.diagnostics,capabilityFirstExecution:{...capabilityFirstManifest,actualWebPolicy:'not_invoked'},
+        deploymentIdentity:row.data.deploymentIdentity??null,
         researchCoverageVerification:{...result.audit,reportContentHash:createHash('sha256').update(result.answer).digest('hex')},
         jobMessageId:`msg_job_result_${task.id}`,originMessageId:`msg_origin_result_${task.id}`};
       await withTransaction(async db=>commitDeterministicResearch((sql,values)=>db.query(sql,values),{
@@ -1163,7 +1164,7 @@ ${leadCoverageInstructions}`;
     deterministicFastPath:{...fastPath.diagnostics,contextChecks:fastPathContextChecks,leadResearchModelInvoked:replayedSynthesis?null:true,leadWebSearchCalls:research.value.webSearchCalls??null},
     capabilityFirstExecution:{...capabilityFirstManifest,actualWebPolicy:capabilityFirst.mode==='optional_web_exact_tvl'&&research.provider==='openai'&&!replayedSynthesis?'optional':'required_or_replayed'},
     ...(collaboration?{collaboration:{completed:collaboration.completed,skipped:collaboration.skipped,failed:collaboration.failed}}:{}),
-    structuredIntelligenceEvidence: structuredEvidence.map((item) => ({ id: item.id, capabilityId: item.capabilityId, provider: item.provider, subject: item.subjectQuery, status: item.status, network:item.network??null, address:item.address??null, observedAt:item.observedAt, fetchedAt:item.fetchedAt, requestParameters:item.data.requestParameters??null, snapshotFingerprint:item.data.snapshotFingerprint??null, protocolResolution:item.data.protocolResolution??null, identityResolution:item.data.identityResolution??null, sourceUrl: item.sourceUrl ?? null })),
+    structuredIntelligenceEvidence: structuredEvidence.map((item) => ({ id: item.id, capabilityId: item.capabilityId, provider: item.provider, subject: item.subjectQuery, status: item.status, network:item.network??null, address:item.address??null, observedAt:item.observedAt, fetchedAt:item.fetchedAt, requestParameters:item.data.requestParameters??null, snapshotFingerprint:item.data.snapshotFingerprint??null, protocolResolution:item.data.protocolResolution??null,deploymentIdentity:item.data.deploymentIdentity??null,deploymentBlocker:item.data.deploymentBlocker??null, identityResolution:item.data.identityResolution??null, sourceUrl: item.sourceUrl ?? null })),
     selectedCapabilityRoutes: route.capabilityRoutes.map((capability) => ({ capabilityId: capability.capabilityId, status: capability.status, selectedProvider: capability.selectedProvider ?? null, selectedImplementationId: capability.selectedImplementationId ?? null })),
   };
   let leadRunId:string|undefined;

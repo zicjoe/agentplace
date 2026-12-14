@@ -1,3 +1,13 @@
+# M17-R5-A source-pinned review candidate — Registry provenance closure
+
+- Incorporate operator-reviewed immutable source revisions and ten artifact hashes; registry version `2026-12-14.2`. No deployment addresses, identities, verifier behaviour or authority changed. All six reference deployments passed the operator live read-only smoke against the prior registry version. Production integration remains pending.
+
+# M17-R5-A review candidate — Protocol and deployment identity
+
+- Add six chain-qualified reference deployments, bounded protocol/version/market resolution, validated local registry digest and explicit upstream source uncertainty. Add separate immutable-source review tooling; no automatic registry updates.
+- Integrate compact deployment context and conflict/aggregate-scope guards into existing routed research evidence and deterministic audit; retain existing aggregate TVL path and authority boundaries. No new connector, migration, dependency or environment variable.
+- Add opt-in read-only deployment verification with chain, block, code and relationship checks; mock regressions and operator smoke command. Source pinning, full local build and live RPC/runtime acceptance remain pending.
+
 # M17-R4-H.5 review candidate — Economic and quality evaluation
 
 - Record accepted H.4.2 deterministic production audit and actual owner-query Manager ledger; retain eight historical manifest cases with exact-task hash bindings.

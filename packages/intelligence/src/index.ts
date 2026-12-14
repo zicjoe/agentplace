@@ -1,3 +1,6 @@
+export { deploymentRegistry, resolveProtocolDeployment, protocolDeploymentEvidence, PROTOCOL_IDENTITY_POLICY, PROTOCOL_REGISTRY_VERSION } from './protocolIdentity.js';
+export { verifyProtocolDeployment, configuredDeploymentRpc } from './deploymentVerification.js';
+import { protocolDeploymentEvidence, protocolDeploymentDispatchBlocker } from './protocolIdentity.js';
 export { canonicalTvlPlan, canonicalTvlIntent, matchesCanonicalTvlRequirements, CANONICAL_TVL_PLAN_POLICY, type CanonicalTvlIntent } from './canonicalTvlIntent.js';
 export { projectSpecialistEvidence, SPECIALIST_PROJECTION_POLICY, type SpecialistProjectionDiagnostics } from './specialistProjection.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -247,6 +250,10 @@ async function defillama(invocation:IntelligenceInvocation, subject:Intelligence
     const {match,diagnostics:protocolResolution}=resolveScopedProtocolSnapshot(snap.payload,subject.query,network||undefined);
     const provenance={requestParameters:{endpoint:publicDatasetUrls.protocols,subject:subject.query,network:network||null},snapshotFingerprint:snap.fingerprint};
     if(!match)return makeEvidence(base,{status:'unavailable',summary:`DefiLlama could not uniquely resolve this protocol/version (${protocolResolution.reason}).`,data:{protocolResolution,...provenance},observedAt:snap.retrievedAt,limitations:['A protocol family can contain multiple versions. No arbitrary version was selected. Candidate values are unconfirmed alternatives, not the requested protocol total or independent observations; never sum them or treat them as lending-market liquidity.']});
+    const identity=protocolDeploymentEvidence(subject.query,subject.network,subject.address);
+    if(identity.providerMapping&&match.slug.toLowerCase()!==identity.providerMapping.defillama){
+      return makeEvidence(base,{status:'unavailable',summary:'Provider protocol slug conflicts with the reviewed version mapping.',data:{protocolResolution,...provenance},observedAt:snap.retrievedAt,limitations:['No differently mapped aggregate was substituted for the requested protocol.']});
+    }
     const {row,...metric}=match;
     return makeEvidence(base,{status:metric.match==='exact'&&metric.tvlUsd!==null?'verified':'partial',
       summary:`DefiLlama ${metric.name}: ${network?`${network} TVL`:'protocol total TVL'} ${metric.tvlUsd??'unavailable'} USD.`,
@@ -557,6 +564,12 @@ export async function collectRoutedIntelligenceWithFallback(args:{ownerUserId:st
           await persistIntelligenceEvidence(args.ownerUserId,evidence);out.push(evidence);
           break;
         }
+        const deploymentIdentity=subject.kind==='protocol'?protocolDeploymentEvidence(subject.query,subject.network,subject.address):null;
+        const deploymentBlocker=deploymentIdentity?protocolDeploymentDispatchBlocker(deploymentIdentity,capability,normalizedNetwork(subject.network)):null;
+        if(deploymentBlocker){
+          const evidence=makeEvidence(base,{status:'unavailable',summary:`Protocol deployment guard: ${deploymentBlocker}. No provider request was sent.`,data:{deploymentIdentity,deploymentBlocker,requestTelemetry:{outboundAttempts:0,cacheReuses:0}},limitations:['No alternate deployment or aggregate was substituted.']});
+          await persistIntelligenceEvidence(args.ownerUserId,evidence);out.push(evidence);break;
+        }
         const mark=ledger.checkpoint();
         let evidence:IntelligenceEvidence;
         try {
@@ -565,6 +578,9 @@ export async function collectRoutedIntelligenceWithFallback(args:{ownerUserId:st
           evidence=makeEvidence(base,{status:'error',summary:`${invocation.provider} intelligence request failed.`,
             data:{failure:classifyProviderFailure(error)},
             limitations:['Provider failure was preserved without recording provider response text or secret-bearing error messages.']});
+        }
+        if(deploymentIdentity){
+          evidence={...evidence,data:{...evidence.data,deploymentIdentity},limitations:[...evidence.limitations,'Deployment identity is registry context only; aggregate provider metrics do not establish deployment-level observations or onchain verification.']};
         }
         // Persist actual outbound attempts separately from inference and evidence status.
         // Each route gets only its own interval, so shared reads appear as cache reuses.
