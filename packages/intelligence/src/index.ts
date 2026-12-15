@@ -1,3 +1,4 @@
+export { ASSET_PRICE_POLICY, canonicalPricePlan, canonicalPriceIntent, matchesCanonicalPriceRequirements, localAssetFulfillment, verifyAssetPrice, renderCanonicalPrice, assessCanonicalPriceFastPath, type CanonicalPriceIntent } from './assetPrice.js';
 export { assetRegistry, resolveCanonicalAsset, canonicalAssetEvidence, ASSET_IDENTITY_POLICY, ASSET_REGISTRY_VERSION, ASSET_REGISTRY_HASH } from './assetIdentity.js';
 export { verifyCanonicalAsset } from './assetVerification.js';
 import { resolveCanonicalAsset, canonicalAssetEvidence, canonicalAssetProviderScope, matchesCanonicalYieldPool, canonicalYieldPoolAssetId } from './assetIdentity.js';
@@ -228,7 +229,7 @@ async function dexScreener(invocation:IntelligenceInvocation, subject:Intelligen
   const matchedToken=[object(top.baseToken),object(top.quoteToken)].find((token)=>string(token.address)?.toLowerCase()===resolved.address.toLowerCase())!;
   const snapshotFingerprint=createHash('sha256').update(`dexscreener:${url}:${JSON.stringify(payload)}`).digest('hex');
   const facts={symbol:string(matchedToken.symbol),tokenAddress:resolved.address,priceUsd:price,liquidityUsd:liquidity,volume24hUsd:volume24h,marketCapUsd:marketCap,fdvUsd:fdv,priceChange:top.priceChange,txns:top.txns,pairAddress:string(top.pairAddress),dexId:string(top.dexId),poolCount:rows.length,
-    requestParameters:{endpoint:'/token-pairs/v1/{chainId}/{tokenAddress}',network:resolved.network,tokenAddress:resolved.address},snapshotFingerprint};
+    requestParameters:{endpoint:'/token-pairs/v1/{chainId}/{tokenAddress}',network:resolved.network,tokenAddress:resolved.address},snapshotFingerprint,...(canonical?{observedPairNetwork:string(top.chainId),observedBaseTokenAddress:string(object(top.baseToken).address)}:{})};
   return makeEvidence(base,{status:'verified',summary:`DEX market data: price ${price??'n/a'} USD; top-pool liquidity ${liquidity??'n/a'} USD; 24h volume ${volume24h??'n/a'} USD.`,data:facts,sourceUrl:string(top.url)??resolved.sourceUrl??url,limitations:['Liquidity and volume are pool/DEX observations and may not represent all venues.']});
 }
 

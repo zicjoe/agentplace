@@ -61,7 +61,7 @@ import {
 import { createTraceId, defineService, parseEnvironmentContract, type TraceId } from '@agent-place/shared';
 import { createServiceLogger } from '@agent-place/observability';
 import { getUserWorker, getWorkerCatalogVersions, getJobPinnedWorkerExpertise, creatorGuidancePrompt, expertiseRuntimeManifest, getJobPinnedWorkerKnowledge, creatorKnowledgePrompt, knowledgeManifest, listWorkerCatalog } from '@agent-place/workers';
-import { canonicalTvlPlan, matchesCanonicalTvlRequirements, type CanonicalTvlIntent, buildResearchExecutionPlan, researchPlanDiagnostics, researchPlanGapNote, evidencePriorities, assessCapabilityFirst, collectRoutedIntelligenceWithFallback, intelligenceEvidencePromptPacket, reconcileResearchRuntimeClaims, verifyResearchCoverage, renderVerifiedResearch, deterministicTvlFastPath, DETERMINISTIC_FAST_PATH_POLICY, projectSpecialistEvidence, SPECIALIST_PROJECTION_POLICY, type SpecialistProjectionDiagnostics, type IntelligenceEvidence, type EvidencePacketDiagnostics, type IntelligenceSubject } from '@agent-place/intelligence';
+import { ASSET_PRICE_POLICY, canonicalPricePlan, canonicalPriceIntent, matchesCanonicalPriceRequirements, localAssetFulfillment, verifyAssetPrice, assessCanonicalPriceFastPath, resolveCanonicalAsset, type CanonicalPriceIntent, canonicalTvlPlan, matchesCanonicalTvlRequirements, type CanonicalTvlIntent, buildResearchExecutionPlan, researchPlanDiagnostics, researchPlanGapNote, evidencePriorities, assessCapabilityFirst, collectRoutedIntelligenceWithFallback, intelligenceEvidencePromptPacket, reconcileResearchRuntimeClaims, verifyResearchCoverage, renderVerifiedResearch, deterministicTvlFastPath, DETERMINISTIC_FAST_PATH_POLICY, projectSpecialistEvidence, SPECIALIST_PROJECTION_POLICY, type SpecialistProjectionDiagnostics, type IntelligenceEvidence, type EvidencePacketDiagnostics, type IntelligenceSubject } from '@agent-place/intelligence';
 import { managerCapabilityContext } from './capabilityShortlist.js';
 import {
   appendCoverageFallback,
@@ -167,6 +167,8 @@ type Decision = {
   requirementContextPolicy?: string;
   specialistProjectionPolicy?: string;
   deterministicFastPathPolicy?: string;
+  canonicalPriceIntent?: CanonicalPriceIntent;
+  canonicalPricePlanning?: {mode:'canonical'|'general';blockers:string[];managerProposal?:Record<string,unknown>};
   canonicalTvlIntent?: CanonicalTvlIntent;
   canonicalTvlPlanning?: {mode:'canonical'|'general';blockers:string[];managerProposal?:Record<string,unknown>};
   directAnswer: string;
@@ -427,6 +429,10 @@ async function decide(task: IntelligenceTask, context: IntelligenceContextValue,
   const available = capabilities.filter((capability) => capability.lifecycleStatus !== 'planned').map((capability) => capability.id);
   const knownCapabilityIds = new Set(capabilities.map((capability) => capability.id));
   const canonical=canonicalTvlPlan(taskText(task,context),{fresh:routing.fresh&&context.userMessages.length===1,firstAttempt:task.attempts===1,autoProvider:task.providerPreference==='auto',boundReasons,availableCapabilityIds:available,researcherAvailable:catalog.some(worker=>worker.id==='w-researcher')});
+  const priceRequest=canonicalPriceIntent(taskText(task,context));
+  const priceReferenceInstalled=priceRequest&&routing.fresh&&!boundReasons.length&&task.attempts===1&&task.providerPreference==='auto'
+    ? (await getDatabasePool().query(`SELECT id FROM user_worker WHERE owner_user_id=$1 AND worker_definition_id='w-researcher' AND worker_version_id='wv-researcher-1' AND removed_at IS NULL AND status NOT IN ('paused','removed','blocked','limited')`,[task.ownerUserId])).rowCount===1 : false;
+  const priceCanonical=canonicalPricePlan(taskText(task,context),{fresh:routing.fresh&&context.userMessages.length===1,firstAttempt:task.attempts===1,autoProvider:task.providerPreference==='auto',boundReasons,availableCapabilityIds:available,researcherAvailable:priceReferenceInstalled&&catalog.some(worker=>worker.id==='w-researcher'&&worker.versionId==='wv-researcher-1'&&worker.origin==='agentplace-original'&&worker.trustStatus==='agentplace')});
   const catalogContext = managerCapabilityContext(user,capabilities,{fresh:routing.fresh,bound:routing.hasBoundContext,priorInstruction:routing.priorInstruction});
   const capabilityCatalog = catalogContext.text;
   const system = `You are AgentPlace Manager, the orchestration intelligence for a crypto Worker operating system. Convert the user's request into a bounded structured proposal for the deterministic AgentPlace Router. Use a Job for requests needing current research, comparison, multiple steps, evidence, or specialist work. Use direct only for simple conversational guidance that does not require current external facts. Never claim wallet authority, signing, submission, settlement, live onchain facts, or capabilities that are not available. Router v1 remains read-only for research Jobs. M9 can prepare and execute only supported exact user-approved Connected Wallet financial actions before this planner runs; wallet signing stays in the user's browser wallet and transaction observation is deterministic. If an unsupported financial request reaches this planner, explain the exact limitation rather than claiming execution. Choose the smallest competent Worker team. For research Jobs, researchRequirements must enumerate every material dimension the user asked to have answered, including any dimension that may be unavailable. Do not collapse distinct requested checks into one vague item. intentDomain should be a short stable domain label such as research, token-intelligence, wallet-intelligence, portfolio, defi, stablecoins, perps, transactions, or create. requestedNetworks should contain only networks explicitly relevant to the request; otherwise use an empty array. Always use canonical network IDs exactly: ethereum, base, arbitrum, bnb, solana, or the explicit testnet IDs allowed by the schema. Never put display labels such as \"Arbitrum One (42161)\" into requestedNetworks. requiredCapabilities must include every known canonical capability ID materially required by the request even when its lifecycle is planned; this is planning metadata and does not make it available. optionalCapabilities are useful but non-essential capabilities. capabilityGraph must describe the proposed dependency order using only capability IDs from requiredCapabilities or optionalCapabilities. intelligenceSubjects must identify the concrete assets/addresses/protocols needed by routed intelligence capabilities. Use kind token for tokens, wallet for wallet addresses, protocol for DeFi protocols, and stablecoin for stablecoins. query should be a concise symbol/name/address. Include network/address when the user supplies them or they are unambiguous; otherwise leave those strings empty so the intelligence fabric can resolve safely. For explicit multi-network comparisons enumerate each requested protocol/network pair when the user clearly requests that comparison; do not assume that a market exists on a network or invent pool addresses. For comparisons, express repeated checks as compact metric requirements applying to every explicitly requested protocol/network pair. Prefer "For each requested market, report base supply APY" over one item per market. Keep distinct metrics, source/identity conditions, constraints and attribution separate. Never stop after the first few markets or omit the remaining user objectives. Distinguish protocol-wide from market-level facts. Do not invent contract addresses. The deterministic Router will validate Workers, capability lifecycle, environment, provider configuration, health, networks and read/write boundaries after your proposal. Never invent capability IDs outside the catalog.
@@ -465,7 +471,14 @@ A saved prior Job report, when provided, is historical evidence only, not curren
       intelligenceSubjects:run.value.intelligenceSubjects.slice(0,12),capabilityGraph:run.value.capabilityGraph.slice(0,24)},
   }:{mode:'general',blockers:canonical.blockers};
 
-  await recordCompletedRun(task, run, 'manager-plan', {...contextManifest(context, available), contextProfile:routing.contextProfile,requirementInputDiagnostics:normalizedRequirements.diagnostics,canonicalTvlPlanning:canonicalPlanning,...(canonical.intent?{canonicalTvlIntent:canonical.intent}:{}),capabilityDiscovery:{profile:catalogContext.profile,detailedIds:catalogContext.detailedIds,discoveryIds:catalogContext.discoveryIds,characters:capabilityCatalog.length},systemCharacters:system.length,userCharacters:managerInput.length, managerRouting:{...routing,events:routingEvents}, ...(previousReport ? {linkedPreviousJobId:previousReport.jobId,previousReportTruncated:previousReport.truncated} : {})});
+  const canonicalPricePlanning:NonNullable<Decision['canonicalPricePlanning']>=priceCanonical.plan?{
+    mode:'canonical',blockers:[],managerProposal:{responseMode:run.value.responseMode,
+      leadWorkerId:run.value.leadWorkerId,supportingWorkerIds:run.value.supportingWorkerIds.slice(0,12),
+      researchRequirements:normalizedRequirements.values,requirementInputDiagnostics:normalizedRequirements.diagnostics,
+      requiredCapabilities:run.value.requiredCapabilities.slice(0,24),optionalCapabilities:run.value.optionalCapabilities.slice(0,16),
+      intelligenceSubjects:run.value.intelligenceSubjects.slice(0,12),capabilityGraph:run.value.capabilityGraph.slice(0,24)},
+  }:{mode:'general',blockers:priceCanonical.blockers};
+  await recordCompletedRun(task, run, 'manager-plan', {...contextManifest(context, available), contextProfile:routing.contextProfile,requirementInputDiagnostics:normalizedRequirements.diagnostics,canonicalTvlPlanning:canonicalPlanning,canonicalPricePlanning,...(priceCanonical.intent?{canonicalPriceIntent:priceCanonical.intent}:{}),...(canonical.intent?{canonicalTvlIntent:canonical.intent}:{}),capabilityDiscovery:{profile:catalogContext.profile,detailedIds:catalogContext.detailedIds,discoveryIds:catalogContext.discoveryIds,characters:capabilityCatalog.length},systemCharacters:system.length,userCharacters:managerInput.length, managerRouting:{...routing,events:routingEvents}, ...(previousReport ? {linkedPreviousJobId:previousReport.jobId,previousReportTruncated:previousReport.truncated} : {})});
 
   const validIds = new Set(catalog.map((worker) => worker.id));
   const fallbackLead = validIds.has('w-researcher') ? 'w-researcher' : catalog[0]?.id ?? '';
@@ -531,6 +544,12 @@ A saved prior Job report, when provided, is historical evidence only, not curren
   if(canonical.plan&&canonical.intent){
     Object.assign(value,canonical.plan);
     value.canonicalTvlIntent=canonical.intent;
+    value.requirementInputDiagnostics=normalizePlannerRequirements(value.researchRequirements).diagnostics;
+  }
+  value.canonicalPricePlanning=canonicalPricePlanning;
+  if(priceCanonical.plan&&priceCanonical.intent){
+    Object.assign(value,priceCanonical.plan);
+    value.canonicalPriceIntent=priceCanonical.intent;
     value.requirementInputDiagnostics=normalizePlannerRequirements(value.researchRequirements).diagnostics;
   }
   await assertTaskLease(task);
@@ -605,6 +624,7 @@ async function routeTask(task: IntelligenceTask, context: IntelligenceContextVal
     ...(Object.keys(forcedWorkerVersionIds).length ? { forcedWorkerVersionIds } : {}),
     ...(context.scope==='manager'&&!existingJob&&selectedWorkers.length?{explicitWorkerIds:selectedWorkers}:{}),
     ...(task.inputSource==='USER_MESSAGE'&&context.scope==='manager'&&!existingJob&&!task.jobId&&!task.workerId&&!task.modelPreference&&!previousReport&&!selectedWorkers.length&&context.recentMessages.length===1&&context.recentMessages[0]?.role==='user'?{selectiveCollaborationRequest:taskText(task,context)}:{}),
+    ...(task.attempts===1&&decision.canonicalPricePlanning?.mode==='canonical'&&decision.canonicalPriceIntent&&isDeepStrictEqual(decision.canonicalPriceIntent,canonicalPriceIntent(taskText(task,context)))?{canonicalReferencePriceLookup:true}:{}),
   });
   if(recoveredJob&&existingJob&&(route.leadWorkerId!==existingJob.leadWorkerId||route.supportingWorkerIds.length!==existingJob.supportingWorkerIds.length||existingJob.supportingWorkerIds.some(id=>!route.supportingWorkerIds.includes(id))))throw new Error('JOB_TEAM_CHANGED_ON_RECOVERY');
   // Preserve the original selection diagnostics on recovery; the Router has
@@ -690,7 +710,7 @@ async function createResearchJob(task: IntelligenceTask, context: IntelligenceCo
   await attachRouteDecisionToJob(task.ownerUserId, task.id, jobId);
   await linkTaskMeteringToJob(task,jobId);
   const routeNote = route.status === 'partially-routable'
-    ? ' Some requested checks require capabilities that are not live yet; those parts will be marked unavailable rather than guessed.'
+    ? ' Some requested checks have no eligible provider route. Local identity checks may still be fulfilled by AgentPlace; unresolved requirements will be reported rather than guessed.'
     : '';
   const target=decision.intelligenceSubjects.find(subject=>subject.kind==='wallet' && !!subject.address);
   const targetNote=target?.address?` Wallet research target: ${target.address}.`:'';
@@ -995,11 +1015,9 @@ async function executeResearch(
   const requirements= requirementContract.requirements;
   const routineContract = routineRuntimeContract(task);
   const liveCapabilities = route.capabilityRoutes.filter((capability) => capability.status === 'routable').map((capability) => capability.capabilityId);
-  const unavailableRequestedCapabilities = route.capabilityRoutes
+  const providerUnavailableCapabilities = route.capabilityRoutes
     .filter((capability) => capability.required && capability.status !== 'routable')
     .map((capability) => capability.capabilityId);
-  const coverageInstructions = researchCoverageInstructions(requirements, unavailableRequestedCapabilities);
-  const leadCoverageInstructions = researchCoverageInstructions(requirements, unavailableRequestedCapabilities,{rowsInUserBundle:true});
   const intelligenceRoutes = route.capabilityRoutes
     .filter((capability) => capability.status === 'routable' && capability.effect === 'read' && !capability.capabilityId.startsWith('research.'))
     .map((capability) => ({
@@ -1022,15 +1040,28 @@ async function executeResearch(
   );
   const researchPlan = buildResearchExecutionPlan(scopedSubjects,intelligenceRoutes);
   const planningGaps = researchPlanGapNote(researchPlan);
-  const structuredEvidence = scopedSubjects.length && intelligenceRoutes.length
-    ? await collectRoutedIntelligenceWithFallback({ ownerUserId: task.ownerUserId, jobId, taskId: task.id, subjects: scopedSubjects, routes: intelligenceRoutes })
+  // Local-only identity work must not trigger generic external discovery.
+  const localOnly=route.capabilityRoutes.some(c=>c.required&&c.capabilityId==='token.identity.resolve'&&c.effect==='read'&&c.lifecycleStatus!=='planned'&&c.status==='unavailable')&&!intelligenceRoutes.length;
+  const localSubjects=localOnly?scopedSubjects.filter(s=>(s.kind==='token'||s.kind==='stablecoin')&&resolveCanonicalAsset(s.query,s.network,s.address).status==='registry_resolved'):[];
+  const structuredEvidence = scopedSubjects.length && (intelligenceRoutes.length||localSubjects.length)
+    ? await collectRoutedIntelligenceWithFallback({ ownerUserId: task.ownerUserId, jobId, taskId: task.id, subjects: localOnly?localSubjects:scopedSubjects, routes: intelligenceRoutes })
     : [];
+  const localCapabilityFulfillment=localAssetFulfillment({taskId:task.id,jobId,subjects:researchPlan.subjects,evidence:structuredEvidence,omittedSubjects:researchPlan.omittedSubjects});
+  const localIdentitySatisfied=localCapabilityFulfillment.status==='locally_fulfilled'&&route.capabilityRoutes.some(c=>c.capabilityId==='token.identity.resolve'&&c.effect==='read'&&c.lifecycleStatus!=='planned'&&c.status==='unavailable');
+  // Preserve raw provider-routing diagnostics, but do not tell the reporting
+  // model a completed local requirement is unavailable. No write/blocked
+  // capability can be fulfilled by this rule.
+  const unavailableRequestedCapabilities=providerUnavailableCapabilities.filter(id=>id!=='token.identity.resolve'||!localIdentitySatisfied);
+  if(decision.canonicalPriceIntent&&localCapabilityFulfillment.status!=='locally_fulfilled'&&!unavailableRequestedCapabilities.includes('token.identity.resolve'))unavailableRequestedCapabilities.push('token.identity.resolve');
+  const coverageInstructions = researchCoverageInstructions(requirements, unavailableRequestedCapabilities);
+  const leadCoverageInstructions = researchCoverageInstructions(requirements, unavailableRequestedCapabilities,{rowsInUserBundle:true});
+  const assetPriceVerification=researchPlan.subjects.filter(s=>s.kind==='token'||s.kind==='stablecoin').map(subject=>verifyAssetPrice({taskId:task.id,jobId,subject,evidence:structuredEvidence,now:Date.now(),eligibleImplementationIds:researchPlan.steps.filter(step=>isDeepStrictEqual(step.subject,subject)).flatMap(step=>step.candidates.map(c=>c.implementationId))}));
   const evidencePacket = intelligenceEvidencePromptPacket(structuredEvidence,{priorityCapabilities:evidencePriorities(requirements,researchPlan)});
   const capabilityFirst=assessCapabilityFirst({request:originalRequest,requirements,plan:researchPlan,evidence:structuredEvidence,
     includedIds:evidencePacket.diagnostics.includedEvidenceIds,
     allowNarrowSynthesis:task.inputSource==='USER_MESSAGE'&&context.scope==='manager'&&context.recentMessages.length===1&&context.recentMessages[0]?.role==='user'&&route.leadWorkerId==='w-researcher'&&!route.supportingWorkerIds.length&&!previousReport&&!task.modelPreference&&unavailableRequestedCapabilities.length===0&&requirementContract.diagnostics.completenessStatus!=='known_gaps'});
   const {note:capabilityFirstNote,...capabilityFirstManifest}=capabilityFirst;
-  const planNote=[requirementContract.note,planningGaps,capabilityFirstNote].filter(Boolean).join('\n\n');
+  const planNote=[requirementContract.note,planningGaps,capabilityFirstNote,localIdentitySatisfied?'Local canonical identity fulfilled for all recorded token subjects; raw provider route availability is not a runtime identity failure.':decision.canonicalPriceIntent&&localCapabilityFulfillment.status!=='locally_fulfilled'?'Required local canonical identity was not established; do not report an exact asset price without resolving that identity.':null,...assetPriceVerification.filter(v=>v.fact).map(v=>`Typed provider snapshot: ${v.fact!.assetId} = $${v.fact!.valueUsd} USD, pool ${v.fact!.sourceUrl}, retrieved ${v.fact!.retrievedAt}, evidence ${v.fact!.evidenceIds.join(', ')}. Pool-specific; provider measurement time and independent corroboration not established.`)].filter(Boolean).join('\n\n');
   const providerEvidencePrompt = evidencePacket.prompt;
   // An identity pin is useful for avoiding a wrong mint, but it is NOT
   // a verified market, security, liquidity or smart-money measurement.
@@ -1089,6 +1120,32 @@ async function executeResearch(
     fastPath.diagnostics.leadResearchModelInvoked=null;
     fastPath.diagnostics.leadWebSearchCalls=null;
   }
+  const priceIntent=matchesCanonicalPriceRequirements(originalRequest,requirements);
+  const priceContextChecks={...fastPathContextChecks,
+    canonicalPlanMatches:!!priceIntent&&decision.canonicalPricePlanning?.mode==='canonical'&&isDeepStrictEqual(priceIntent,decision.canonicalPriceIntent),
+    policyCurrent:decision.canonicalPriceIntent?.policyVersion===ASSET_PRICE_POLICY,
+    readOnlyRoute:route.capabilityRoutes.length===4&&route.capabilityRoutes.every(c=>c.effect==='read'&&c.status==='routable'&&['research.web.search','research.web.read','research.source.extract','token.market.read'].includes(c.capabilityId)),
+    localIdentity:localCapabilityFulfillment.status==='locally_fulfilled',
+    exactMarketPlan:researchPlan.steps.length===1&&researchPlan.steps[0]?.capabilityId==='token.market.read'&&researchPlan.subjects.length===1&&!researchPlan.skipped.length&&!researchPlan.omittedSubjects&&!researchPlan.omittedRoutes&&assetPriceVerification.length===1,
+  };
+  const priceFastPath=assessCanonicalPriceFastPath({intent:priceIntent,verification:assetPriceVerification[0],evidence:structuredEvidence,includedIds:evidencePacket.diagnostics.includedEvidenceIds,contextChecks:priceContextChecks});
+  if(priceIntent&&priceFastPath.result&&leadAssignment&&task.userMessageId){
+    const {fact:priceFact,priceRow,identityRow,answer}=priceFastPath.result;
+    const installed=await getDatabasePool().query(`SELECT id FROM user_worker WHERE owner_user_id=$1 AND worker_definition_id=$2 AND worker_version_id=$3 AND current_job_id=$4 AND removed_at IS NULL AND status NOT IN ('paused','removed','blocked','limited')`,[task.ownerUserId,route.leadWorkerId,leadAssignment.workerVersionId,jobId]);
+    if(installed.rowCount===1){
+      await assertWorkerStillEligible(task.ownerUserId,route.leadWorkerId);
+      await assertTaskLease(task);
+      const title=decision.title||'Research complete';
+      const audit={policyVersion:ASSET_PRICE_POLICY,taskId:task.id,routeId:route.id,jobId,conversationId:context.conversationId,workerId:route.leadWorkerId,workerVersionId:leadAssignment.workerVersionId,canonicalPriceIntent:priceIntent,canonicalPricePlanning:decision.canonicalPricePlanning,
+        deterministicFastPath:{mode:'deterministic_exact_asset_price',policyVersion:ASSET_PRICE_POLICY,contextChecks:priceContextChecks,blockers:[],leadResearchModelInvoked:false,leadWebSearchCalls:0,avoidedLeadModelInvocations:1,measurementScope:'downstream_research_only'},
+        localCapabilityFulfillment,assetPriceVerification,providerUnavailableCapabilities,unavailableRequestedCapabilities,researchRequirements:requirements,researchExecutionPlan:executionDiagnostics,researchEvidencePacket:evidencePacket.diagnostics,assetIdentity:priceRow.data.assetIdentity,assetObservationScope:priceRow.data.assetObservationScope,
+        researchCoverageVerification:{policyVersion:ASSET_PRICE_POLICY,facts:[priceFact],reportMode:'deterministic_exact_asset_price',leadExecutionMode:'no_model_invoked',leadWebSearchCalls:0,leadWebSearchCountBasis:'not_invoked',assessmentScope:'structured_evidence_only',modelReportVerification:'not_performed',reportingObligationsSatisfied:requirements.map(r=>r.id),reportContentHash:createHash('sha256').update(answer).digest('hex')},jobMessageId:`msg_job_result_${task.id}`,originMessageId:`msg_origin_result_${task.id}`};
+      const commitRow=(row:IntelligenceEvidence)=>({id:row.id,data:row.data,sourceUrl:row.sourceUrl!,observedAt:row.observedAt,fetchedAt:row.fetchedAt,subject:row.subjectQuery,network:row.network!});
+      await withTransaction(async db=>commitDeterministicResearch((sql,values)=>db.query(sql,values),{taskId:task.id,ownerUserId:task.ownerUserId,attempt:task.attempts,originConversationId:context.conversationId,jobId,jobConversationId,userMessageId:task.userMessageId!,originalRequest,routeId:route.id,workerVersionId:leadAssignment.workerVersionId,workerName:lead?.name??'Crypto Researcher',title,answer,audit,routeCapabilities:route.capabilityRoutes,routeCandidates:route.candidateWorkers,evidence:commitRow(priceRow),priceIdentityEvidence:commitRow(identityRow),priceAssetId:priceFact.assetId}));
+      return 'deterministic_committed';
+    }
+  }
+  const assetPriceFastPath={mode:'research_fallback',policyVersion:ASSET_PRICE_POLICY,contextChecks:priceContextChecks,blockers:[...priceFastPath.blockers,...(priceFastPath.result?['installed_pinned_worker_not_available']:[])],avoidedLeadModelInvocations:0};
   const specialistAssignments=assignSpecialistRequirements({supportingWorkerIds:route.supportingWorkerIds,
     requirements:executionDiagnostics.requirements,steps:researchPlan.steps,candidates:route.candidateWorkers});
   const collaboration=route.supportingWorkerIds.length ? await collectSpecialistResearch({
@@ -1155,7 +1212,7 @@ ${leadCoverageInstructions}`;
     ...(leadKnowledge?{creatorKnowledge:knowledgeManifest(leadKnowledge)}:{}),
     ...(previousReport ? { linkedPreviousJobId: previousReport.jobId, previousReportTruncated: previousReport.truncated } : {}),
     requestedCapabilities: route.requiredCapabilities,
-    unavailableRequestedCapabilities,
+    unavailableRequestedCapabilities,providerUnavailableCapabilities,localCapabilityFulfillment,assetPriceVerification,assetPriceFastPath,canonicalPricePlanning:decision.canonicalPricePlanning,canonicalPriceIntent:decision.canonicalPriceIntent,
     intelligenceSubjects: scopedSubjects,
     researchExecutionPlan: executionDiagnostics,
     collaborationSelection:{policyVersion:'m17-r4f-v1',profile:route.candidateWorkers.find(c=>c.workerId===route.leadWorkerId)?.collaborationProfile??'protected_or_general',leadWorkerId:route.leadWorkerId,supportingWorkerIds:route.supportingWorkerIds,
@@ -1257,7 +1314,7 @@ ${leadCoverageInstructions}`;
     ? `**Worker collaboration:** ${collaboration.completed} completed independent research, ${collaboration.skipped} skipped by budget, ${collaboration.failed} unavailable. Skipped/failed Workers provided no findings.\n\n` : '';
   const answer = `${collaborationNotice}${coveredAnswer}${sourceLines.length ? `\n\n## Sources\n${sourceLines.join('\n')}` : '\n\nI completed the research, but the provider returned no preservable source URLs. Treat unsupported current claims cautiously.'}`;
   await assertTaskLease(task);
-  const finalCoverage={...coverageVerification,reportContentHash:createHash('sha256').update(answer).digest('hex')};
+  const finalCoverage={...coverageVerification,assetPriceVerification,reportContentHash:createHash('sha256').update(answer).digest('hex')};
   if(leadRunId){
     const saved=await getDatabasePool().query(`UPDATE model_run SET context_manifest=context_manifest || jsonb_build_object('researchCoverageVerification',$6::jsonb)
       WHERE id=$1 AND owner_user_id=$2 AND task_id=$3 AND job_id=$4 AND worker_id=$5 AND task_kind='research-web' AND status='completed'

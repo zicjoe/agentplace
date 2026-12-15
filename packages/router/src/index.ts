@@ -1,3 +1,4 @@
+import { referencePriceTeam } from './referencePriceRouting.js';
 import { assessExplicitWorker, type ExplicitWorkerEligibility } from './explicitWorkerEligibility.js';
 import { COLLABORATION_POLICY, plainAutomaticResearch, selectAutomaticSpecialists, type CollaborationSelection } from './selectiveCollaboration.js';
 import {
@@ -396,6 +397,7 @@ export async function planRoute(args: {
   forcedSupportingWorkerIds?: string[];
   forcedWorkerVersionIds?: Record<string,string>;
   selectiveCollaborationRequest?: string;
+  canonicalReferencePriceLookup?: boolean;
   explicitWorkerIds?: readonly string[];
 }): Promise<DurableRouteDecision> {
   const [capabilities, implementations, publicCatalog, allCompatibility, telegraphImplementations] = await Promise.all([
@@ -420,7 +422,8 @@ export async function planRoute(args: {
   const requestedCapabilities = [...requiredCapabilities, ...optionalCapabilities];
   const requestedNetworks = unique(args.proposal.requestedNetworks.map(canonicalizeNetworkId), 12);
   const candidateWorkers = workerCandidates(catalog, compatibility, requestedCapabilities);
-  const team = pickTeam({
+  const referenceTeam=referencePriceTeam({canonical:args.canonicalReferencePriceLookup===true,automatic:!!args.selectiveCollaborationRequest&&args.preferredProvider==='auto',forced:!!args.forcedLeadWorkerId||!!args.forcedSupportingWorkerIds||Object.keys(forcedVersions).length>0||!!args.explicitWorkerIds?.length,networks:requestedNetworks,required:requiredCapabilities,optional:optionalCapabilities,proposalLead:args.proposal.leadWorkerId,proposalSupporting:args.proposal.supportingWorkerIds,candidates:candidateWorkers,workers:catalog});
+  const team = referenceTeam ?? pickTeam({
     catalog,
     candidates: candidateWorkers,
     compatibility,
@@ -534,7 +537,7 @@ export async function planRoute(args: {
   }
   // Reduce overlap only before creating a new automatic Job. Forced and
   // non-first-party teams remain intact. No capability route is changed.
-  const requestedSelective=status!=='blocked'&&capabilityRoutes.every(r=>r.effect==='read')&&!args.forcedLeadWorkerId&&!args.forcedSupportingWorkerIds&&!!args.selectiveCollaborationRequest&&plainAutomaticResearch(args.selectiveCollaborationRequest,catalog);
+  const requestedSelective=status!=='blocked'&&capabilityRoutes.every(r=>r.effect==='read')&&!args.forcedLeadWorkerId&&!args.forcedSupportingWorkerIds&&!!args.selectiveCollaborationRequest&&(!!referenceTeam||plainAutomaticResearch(args.selectiveCollaborationRequest,catalog));
   // Do not prune based on a latest public version when the owner has pinned
   // another version. Preserve existing team behavior in that case.
   const installedVersions=requestedSelective?(await getDatabasePool().query<{worker_definition_id:string;worker_version_id:string}>(
@@ -548,7 +551,7 @@ export async function planRoute(args: {
   for(const candidate of candidateWorkers){
     const selection=selective.decisions.find(d=>d.workerId===candidate.workerId);
     if(selection)candidate.collaborationSelection=selection;
-    if(candidate.workerId===team.leadWorkerId){candidate.collaborationProfile=selective.profile;}
+    if(candidate.workerId===team.leadWorkerId){candidate.collaborationProfile=selective.profile;if(referenceTeam)candidate.reason+=` ${referenceTeam.policyVersion}: ${referenceTeam.reason}.`;}
     const version=activeVersionByWorker.get(candidate.workerId);
     if(version&&selective.profile==='selective_automatic'&&(candidate.workerId===team.leadWorkerId||team.supportingWorkerIds.includes(candidate.workerId)))candidate.collaborationVersionId=version;
   }

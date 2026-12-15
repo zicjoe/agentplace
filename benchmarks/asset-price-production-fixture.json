@@ -1,0 +1,588 @@
+{
+  "source": "Sanitized historical R5-B production report; original financial data and request unchanged. Not current market data.",
+  "request": "What is the current USD price of native USDC on Arbitrum? Use contract-specific market evidence, cite the source and disclose any limitations. Do not substitute USDC.e or global USDC market data.",
+  "now": "2026-12-14T19:22:28.264Z",
+  "managerProposal": {
+    "goal": "Report the latest available USD price for native USDC on Arbitrum using contract-specific market evidence, with a source, observation time, and limitations. Do not substitute USDC.e or global USDC market data.",
+    "title": "Native USDC price on Arbitrum",
+    "stages": [
+      "Plan route",
+      "Verify the native USDC contract identity on Arbitrum against sources and distinguish USDC.e.",
+      "Retrieve and cross-check available contract-specific price or trading-pool evidence.",
+      "Report the supported price, source, observation time, and limitations\u2014or state that a current contract-specific price could not be established.",
+      "Validate research coverage"
+    ],
+    "directAnswer": "",
+    "intentDomain": "token-intelligence",
+    "leadWorkerId": "w-researcher",
+    "responseMode": "job",
+    "researchQuery": "What is the latest available contract-specific USD price of native USDC on Arbitrum? Verify the native token contract, distinguish it from USDC.e, and cite the market evidence and its observation time.",
+    "capabilityGraph": [
+      {
+        "id": "find-identity-sources",
+        "purpose": "Find authoritative native-USDC contract identification and contract-specific market sources.",
+        "dependsOn": [],
+        "capabilityId": "research.web.search"
+      },
+      {
+        "id": "read-identity-sources",
+        "purpose": "Read the sources needed to distinguish native USDC from USDC.e.",
+        "dependsOn": [
+          "find-identity-sources"
+        ],
+        "capabilityId": "research.web.read"
+      },
+      {
+        "id": "extract-identity-evidence",
+        "purpose": "Preserve cited contract-identity evidence before requesting token data.",
+        "dependsOn": [
+          "read-identity-sources"
+        ],
+        "capabilityId": "research.source.extract"
+      },
+      {
+        "id": "resolve-native-token",
+        "purpose": "Pin read-only token intelligence to the established Arbitrum native-USDC contract.",
+        "dependsOn": [
+          "extract-identity-evidence"
+        ],
+        "capabilityId": "token.identity.resolve"
+      },
+      {
+        "id": "read-token-market",
+        "purpose": "Check whether a USD price observation is attributable to that specific contract.",
+        "dependsOn": [
+          "resolve-native-token"
+        ],
+        "capabilityId": "token.market.read"
+      },
+      {
+        "id": "analyze-token-liquidity",
+        "purpose": "Check contract-specific trading pools and venue evidence without treating unrelated USDC prices as substitutes.",
+        "dependsOn": [
+          "resolve-native-token"
+        ],
+        "capabilityId": "token.liquidity.analyze"
+      }
+    ],
+    "requestedNetworks": [
+      "arbitrum"
+    ],
+    "clarifyingQuestion": "",
+    "supportingWorkerIds": [],
+    "canonicalTvlPlanning": {
+      "mode": "general",
+      "blockers": [
+        "unsupported_request_shape"
+      ]
+    },
+    "intelligenceSubjects": [
+      {
+        "kind": "token",
+        "query": "native USDC",
+        "network": "arbitrum"
+      }
+    ],
+    "optionalCapabilities": [],
+    "requiredCapabilities": [
+      "research.web.search",
+      "research.web.read",
+      "research.source.extract",
+      "token.identity.resolve",
+      "token.market.read",
+      "token.liquidity.analyze"
+    ],
+    "researchRequirements": [
+      "Identify native USDC on Arbitrum by its verified contract address and distinguish it from USDC.e; do not assume an address.",
+      "Report a USD price only if the evidence is specific to that native-USDC contract on Arbitrum; do not substitute USDC.e or a global USDC price.",
+      "Cite the source of the contract-specific market evidence and give its observation time or clearly state if the time is unavailable.",
+      "Disclose limitations of the price evidence, including unavailable contract-specific data, stale observations, or reliance on a particular pool or venue. If adequate evidence is unavailable, do not present an unsupported current price."
+    ],
+    "requirementContextPolicy": "m17-r4h.2-v1",
+    "specialistProjectionPolicy": "m17-r4h.3-v1",
+    "deterministicFastPathPolicy": "m17-r4h.4.2-v1",
+    "requirementInputDiagnostics": {
+      "inputCount": 4,
+      "uniqueCount": 4,
+      "omittedCount": 0,
+      "retainedCount": 4
+    }
+  },
+  "evidence": [
+    {
+      "id": "fixture-1",
+      "taskId": "fixture-task",
+      "jobId": "fixture-job",
+      "capabilityId": "token.identity.resolve",
+      "implementationId": "agentplace-token-identity-v1",
+      "provider": "agentplace",
+      "subjectKind": "token",
+      "subjectQuery": "native USDC",
+      "network": "arbitrum",
+      "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+      "status": "verified",
+      "summary": "Asset identity: native USDC on arbitrum is scoped to token 0xaf88d065e77c8cC2239327C5EDb3A432268e5831.",
+      "data": {
+        "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        "network": "arbitrum",
+        "assetIdentity": {
+          "reason": "exact_reviewed_reference",
+          "status": "registry_resolved",
+          "symbol": "USDC",
+          "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "assetId": "eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "network": "arbitrum",
+          "chainRef": "eip155:42161",
+          "familyId": "usdc",
+          "issuerId": "circle",
+          "authority": "read_only",
+          "candidates": [
+            "eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+          ],
+          "recognized": true,
+          "sourceUrls": [
+            "https://developers.circle.com/stablecoins/usdc-contract-addresses"
+          ],
+          "deploymentId": "compound-v3:42161:usdc",
+          "registryHash": "a437c131833bbc3d7f6cfce107e336329ff0b85d7dfb686f90ff0fa0efcda1c3",
+          "policyVersion": "m17-r5b-v1",
+          "representation": "issuer_native",
+          "registryVersion": "2026-12-14.2",
+          "bridgeProvenance": null,
+          "expectedDecimals": 6,
+          "underlyingAssetId": null,
+          "documentationStatus": "snapshot_recorded",
+          "deploymentSourcePath": "deployments/arbitrum/usdc/configuration.json",
+          "metadataVerification": "not_performed",
+          "deploymentSourceSha256": "fe21cf2ff436774de4deb8e5af4460b816e8e580b323a75780e14051aba073d3",
+          "documentationSnapshots": [
+            {
+              "url": "https://developers.circle.com/stablecoins/usdc-contract-addresses",
+              "retrievedAt": "2026-12-14T18:23:35.960Z",
+              "contentSha256": "65975a9b6508109855094a378c3cf22d85c3995783da78f247e9c0d2eeec60a7"
+            }
+          ],
+          "deploymentSourceRevision": "f766f51583c23acc33b2a7824654ef2029a96804"
+        },
+        "requestTelemetry": {
+          "version": "m15-stage2-v1",
+          "requests": [],
+          "elapsedMs": 0,
+          "cacheReuses": 0,
+          "retryWaitMs": 0,
+          "outboundAttempts": 0,
+          "scheduledRetries": 0
+        },
+        "resolutionMethod": "canonical-registry"
+      },
+      "sourceUrl": "https://developers.circle.com/stablecoins/usdc-contract-addresses",
+      "observedAt": "2026-12-14T19:21:51.322+00:00",
+      "fetchedAt": "2026-12-14T19:21:51.322+00:00",
+      "limitations": [
+        "Registry identity only; metadata verification not performed. Provider measurements require their own scope and provenance."
+      ]
+    },
+    {
+      "id": "fixture-2",
+      "taskId": "fixture-task",
+      "jobId": "fixture-job",
+      "capabilityId": "token.market.read",
+      "implementationId": "dexscreener-token-market-v1",
+      "provider": "dexscreener",
+      "subjectKind": "token",
+      "subjectQuery": "native USDC",
+      "network": "arbitrum",
+      "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+      "status": "verified",
+      "summary": "DEX market data: price 1.00077 USD; top-pool liquidity 18144519.69 USD; 24h volume 13091231.75 USD.",
+      "data": {
+        "txns": {
+          "h1": {
+            "buys": 134,
+            "sells": 230
+          },
+          "h6": {
+            "buys": 2348,
+            "sells": 2628
+          },
+          "m5": {
+            "buys": 7,
+            "sells": 9
+          },
+          "h24": {
+            "buys": 6614,
+            "sells": 7274
+          }
+        },
+        "dexId": "uniswap",
+        "fdvUsd": 2099292333,
+        "symbol": "USDC",
+        "priceUsd": 1.00077,
+        "poolCount": 30,
+        "pairAddress": "0xC6962004f452bE9203591991D15f6b388e09E8D0",
+        "priceChange": {
+          "h1": 0.03,
+          "h6": 0.02,
+          "m5": 0.03,
+          "h24": 0.02
+        },
+        "liquidityUsd": 18144519.69,
+        "marketCapUsd": 60948570946,
+        "tokenAddress": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        "volume24hUsd": 13091231.75,
+        "assetIdentity": {
+          "reason": "exact_reviewed_reference",
+          "status": "registry_resolved",
+          "symbol": "USDC",
+          "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "assetId": "eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "network": "arbitrum",
+          "chainRef": "eip155:42161",
+          "familyId": "usdc",
+          "issuerId": "circle",
+          "authority": "read_only",
+          "candidates": [
+            "eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+          ],
+          "recognized": true,
+          "sourceUrls": [
+            "https://developers.circle.com/stablecoins/usdc-contract-addresses"
+          ],
+          "deploymentId": "compound-v3:42161:usdc",
+          "registryHash": "a437c131833bbc3d7f6cfce107e336329ff0b85d7dfb686f90ff0fa0efcda1c3",
+          "policyVersion": "m17-r5b-v1",
+          "representation": "issuer_native",
+          "registryVersion": "2026-12-14.2",
+          "bridgeProvenance": null,
+          "expectedDecimals": 6,
+          "underlyingAssetId": null,
+          "documentationStatus": "snapshot_recorded",
+          "deploymentSourcePath": "deployments/arbitrum/usdc/configuration.json",
+          "metadataVerification": "not_performed",
+          "deploymentSourceSha256": "fe21cf2ff436774de4deb8e5af4460b816e8e580b323a75780e14051aba073d3",
+          "documentationSnapshots": [
+            {
+              "url": "https://developers.circle.com/stablecoins/usdc-contract-addresses",
+              "retrievedAt": "2026-12-14T18:23:35.960Z",
+              "contentSha256": "65975a9b6508109855094a378c3cf22d85c3995783da78f247e9c0d2eeec60a7"
+            }
+          ],
+          "deploymentSourceRevision": "f766f51583c23acc33b2a7824654ef2029a96804"
+        },
+        "requestTelemetry": {
+          "version": "m15-stage2-v1",
+          "requests": [
+            {
+              "outcome": "ok",
+              "provider": "dexscreener",
+              "operation": "token-pairs",
+              "durationMs": 87,
+              "statusCode": 200
+            }
+          ],
+          "elapsedMs": 87,
+          "cacheReuses": 0,
+          "retryWaitMs": 0,
+          "outboundAttempts": 1,
+          "scheduledRetries": 0
+        },
+        "requestParameters": {
+          "network": "arbitrum",
+          "endpoint": "/token-pairs/v1/{chainId}/{tokenAddress}",
+          "tokenAddress": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+        },
+        "snapshotFingerprint": "32bf9e12abb30c59e8eccdf4d6f8bcdd3409f3d7d241eb87eab96287d7a8be0c",
+        "assetObservationScope": "contract_bound_base_token_pool_observation"
+      },
+      "sourceUrl": "https://dexscreener.com/arbitrum/0xc6962004f452be9203591991d15f6b388e09e8d0",
+      "observedAt": "2026-12-14T19:21:51.427+00:00",
+      "fetchedAt": "2026-12-14T19:21:51.427+00:00",
+      "limitations": [
+        "Liquidity and volume are pool/DEX observations and may not represent all venues.",
+        "Canonical contract identity does not establish provider measurement validity. Provider request binding is not independent onchain verification."
+      ]
+    },
+    {
+      "id": "fixture-3",
+      "taskId": "fixture-task",
+      "jobId": "fixture-job",
+      "capabilityId": "token.liquidity.analyze",
+      "implementationId": "dexscreener-liquidity-v1",
+      "provider": "dexscreener",
+      "subjectKind": "token",
+      "subjectQuery": "native USDC",
+      "network": "arbitrum",
+      "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+      "status": "verified",
+      "summary": "DEX market data: price 1.00077 USD; top-pool liquidity 18144519.69 USD; 24h volume 13091231.75 USD.",
+      "data": {
+        "txns": {
+          "h1": {
+            "buys": 134,
+            "sells": 230
+          },
+          "h6": {
+            "buys": 2348,
+            "sells": 2628
+          },
+          "m5": {
+            "buys": 7,
+            "sells": 9
+          },
+          "h24": {
+            "buys": 6614,
+            "sells": 7274
+          }
+        },
+        "dexId": "uniswap",
+        "fdvUsd": 2099292333,
+        "symbol": "USDC",
+        "priceUsd": 1.00077,
+        "poolCount": 30,
+        "pairAddress": "0xC6962004f452bE9203591991D15f6b388e09E8D0",
+        "priceChange": {
+          "h1": 0.03,
+          "h6": 0.02,
+          "m5": 0.03,
+          "h24": 0.02
+        },
+        "liquidityUsd": 18144519.69,
+        "marketCapUsd": 60948570946,
+        "tokenAddress": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+        "volume24hUsd": 13091231.75,
+        "assetIdentity": {
+          "reason": "exact_reviewed_reference",
+          "status": "registry_resolved",
+          "symbol": "USDC",
+          "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+          "assetId": "eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+          "network": "arbitrum",
+          "chainRef": "eip155:42161",
+          "familyId": "usdc",
+          "issuerId": "circle",
+          "authority": "read_only",
+          "candidates": [
+            "eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831"
+          ],
+          "recognized": true,
+          "sourceUrls": [
+            "https://developers.circle.com/stablecoins/usdc-contract-addresses"
+          ],
+          "deploymentId": "compound-v3:42161:usdc",
+          "registryHash": "a437c131833bbc3d7f6cfce107e336329ff0b85d7dfb686f90ff0fa0efcda1c3",
+          "policyVersion": "m17-r5b-v1",
+          "representation": "issuer_native",
+          "registryVersion": "2026-12-14.2",
+          "bridgeProvenance": null,
+          "expectedDecimals": 6,
+          "underlyingAssetId": null,
+          "documentationStatus": "snapshot_recorded",
+          "deploymentSourcePath": "deployments/arbitrum/usdc/configuration.json",
+          "metadataVerification": "not_performed",
+          "deploymentSourceSha256": "fe21cf2ff436774de4deb8e5af4460b816e8e580b323a75780e14051aba073d3",
+          "documentationSnapshots": [
+            {
+              "url": "https://developers.circle.com/stablecoins/usdc-contract-addresses",
+              "retrievedAt": "2026-12-14T18:23:35.960Z",
+              "contentSha256": "65975a9b6508109855094a378c3cf22d85c3995783da78f247e9c0d2eeec60a7"
+            }
+          ],
+          "deploymentSourceRevision": "f766f51583c23acc33b2a7824654ef2029a96804"
+        },
+        "requestTelemetry": {
+          "version": "m15-stage2-v1",
+          "requests": [],
+          "elapsedMs": 0,
+          "cacheReuses": 1,
+          "retryWaitMs": 0,
+          "outboundAttempts": 0,
+          "scheduledRetries": 0
+        },
+        "requestParameters": {
+          "network": "arbitrum",
+          "endpoint": "/token-pairs/v1/{chainId}/{tokenAddress}",
+          "tokenAddress": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+        },
+        "snapshotFingerprint": "32bf9e12abb30c59e8eccdf4d6f8bcdd3409f3d7d241eb87eab96287d7a8be0c",
+        "assetObservationScope": "contract_bound_base_token_pool_observation"
+      },
+      "sourceUrl": "https://dexscreener.com/arbitrum/0xc6962004f452be9203591991d15f6b388e09e8d0",
+      "observedAt": "2026-12-14T19:21:51.459+00:00",
+      "fetchedAt": "2026-12-14T19:21:51.459+00:00",
+      "limitations": [
+        "Liquidity and volume are pool/DEX observations and may not represent all venues.",
+        "Canonical contract identity does not establish provider measurement validity. Provider request binding is not independent onchain verification."
+      ]
+    }
+  ],
+  "candidates": [
+    {
+      "name": "Meme Risk Investigator",
+      "score": 65,
+      "reason": "Matches 5 requested capabilities.",
+      "eligible": true,
+      "workerId": "custom-1",
+      "evaluatedVersionId": "custom-version-1",
+      "matchedCapabilityIds": [
+        "research.web.read",
+        "research.web.search",
+        "token.identity.resolve",
+        "token.liquidity.analyze",
+        "token.market.read"
+      ]
+    },
+    {
+      "name": "Meme Risk Investigator",
+      "score": 65,
+      "reason": "Matches 5 requested capabilities.",
+      "eligible": true,
+      "workerId": "custom-2",
+      "evaluatedVersionId": "custom-version-2",
+      "matchedCapabilityIds": [
+        "research.web.read",
+        "research.web.search",
+        "token.identity.resolve",
+        "token.liquidity.analyze",
+        "token.market.read"
+      ]
+    },
+    {
+      "name": "Crypto Researcher",
+      "score": 60,
+      "reason": "Matches 5 requested capabilities.",
+      "eligible": true,
+      "workerId": "w-researcher",
+      "evaluatedVersionId": "wv-researcher-1",
+      "matchedCapabilityIds": [
+        "research.source.extract",
+        "research.web.read",
+        "research.web.search",
+        "token.liquidity.analyze",
+        "token.market.read"
+      ]
+    },
+    {
+      "name": "Meme Scout",
+      "score": 56,
+      "reason": "Matches 5 requested capabilities.",
+      "eligible": true,
+      "workerId": "w-memescout",
+      "evaluatedVersionId": "wv-memescout-1",
+      "matchedCapabilityIds": [
+        "research.source.extract",
+        "research.web.read",
+        "research.web.search",
+        "token.liquidity.analyze",
+        "token.market.read"
+      ]
+    },
+    {
+      "name": "DeFi Manager",
+      "score": 40,
+      "reason": "Matches 4 requested capabilities.",
+      "eligible": true,
+      "workerId": "w-defi",
+      "evaluatedVersionId": "wv-defi-2",
+      "matchedCapabilityIds": [
+        "research.source.extract",
+        "research.web.read",
+        "research.web.search",
+        "token.liquidity.analyze"
+      ]
+    },
+    {
+      "name": "Perps Operator",
+      "score": 30,
+      "reason": "Matches 3 requested capabilities.",
+      "eligible": true,
+      "workerId": "w-perps",
+      "evaluatedVersionId": "wv-perps-2",
+      "matchedCapabilityIds": [
+        "research.source.extract",
+        "research.web.read",
+        "research.web.search"
+      ]
+    },
+    {
+      "name": "Portfolio Guardian",
+      "score": 30,
+      "reason": "Matches 3 requested capabilities.",
+      "eligible": true,
+      "workerId": "w-portfolio",
+      "evaluatedVersionId": "wv-portfolio-1",
+      "matchedCapabilityIds": [
+        "research.source.extract",
+        "research.web.read",
+        "research.web.search"
+      ]
+    },
+    {
+      "name": "Smart Money Scout",
+      "score": 30,
+      "reason": "Matches 3 requested capabilities.",
+      "eligible": true,
+      "workerId": "w-smartmoney",
+      "evaluatedVersionId": "wv-smartmoney-1",
+      "matchedCapabilityIds": [
+        "research.source.extract",
+        "research.web.read",
+        "research.web.search"
+      ]
+    },
+    {
+      "name": "Stablecoin Manager",
+      "score": 30,
+      "reason": "Matches 3 requested capabilities.",
+      "eligible": true,
+      "workerId": "w-stablecoin",
+      "evaluatedVersionId": "wv-stablecoin-2",
+      "matchedCapabilityIds": [
+        "research.source.extract",
+        "research.web.read",
+        "research.web.search"
+      ]
+    },
+    {
+      "name": "Meme Launch Researcher.",
+      "score": 26,
+      "reason": "Matches 2 requested capabilities.",
+      "eligible": true,
+      "workerId": "custom-10",
+      "evaluatedVersionId": "custom-version-10",
+      "matchedCapabilityIds": [
+        "token.liquidity.analyze",
+        "token.market.read"
+      ]
+    },
+    {
+      "name": "Meme Launch Researcher. Copy",
+      "score": 26,
+      "reason": "Matches 2 requested capabilities.",
+      "eligible": true,
+      "workerId": "custom-11",
+      "evaluatedVersionId": "custom-version-11",
+      "matchedCapabilityIds": [
+        "token.liquidity.analyze",
+        "token.market.read"
+      ]
+    },
+    {
+      "name": "Stablecoin Risk Analyst.",
+      "score": 26,
+      "reason": "Matches 2 requested capabilities.",
+      "eligible": true,
+      "workerId": "custom-12",
+      "evaluatedVersionId": "custom-version-12",
+      "matchedCapabilityIds": [
+        "research.web.read",
+        "research.web.search"
+      ]
+    }
+  ],
+  "baseline": {
+    "modelCalls": 3,
+    "webSearchCalls": 3,
+    "knownConfiguredEstimateUsd": 0.186785,
+    "partialEstimates": 2
+  }
+}

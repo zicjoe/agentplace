@@ -1,0 +1,5 @@
+import {spawnSync} from 'node:child_process';
+import assert from 'node:assert/strict';
+const t=spawnSync(process.execPath,['--test','tests/m17-r5b1-asset-price.test.mjs','tests/m17-r5b-asset-identity.test.mjs','tests/m17-r5a-protocol-identity.test.mjs','tests/m17-r4h4-fast-path.test.mjs','tests/m17-r4h42-canonical-tvl.test.mjs','tests/m17-r4g1-requirement-completeness.test.mjs'],{encoding:'utf8'});assert.equal(t.status,0,t.stdout+t.stderr);
+const r=spawnSync(process.execPath,['--disable-warning=ExperimentalWarning','--experimental-strip-types','benchmarks/run.mjs'],{encoding:'utf8'});assert.equal(r.status,0,r.stdout+r.stderr);const report=JSON.parse(r.stdout);assert.equal(report.correctnessGate,'passed');assert.equal(report.paidProviderRequests,0);assert.ok(report.total>=13);
+console.log(`PASS: M17-R5-B.1 historical routing and price replay, scoped local fulfillment, bounded canonical price reporting, transactional guard mocks, R5-A/R5-B/H42 regressions and ${report.passed}/${report.total} existing offline gates.`);
